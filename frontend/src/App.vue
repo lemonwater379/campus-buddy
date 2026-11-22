@@ -52,13 +52,9 @@
     </div>
 
     <section v-if="!user && view!=='recovery' && view!=='register'" class="login-page">
+      <div class="login-main">
       <div class="hero-banner"><img src="/img/hero.webp" alt="找个搭子：一起打球、玩桌游、学习" /></div>
       <h2 class="login-welcome">欢迎来到找个搭子</h2>
-      <p class="meta login-sub">先睹为快：以下是大厅活动一览，登录后可查看详情、报名参加</p>
-      <div class="login-hall-summary">
-        <h3>当前大厅 {{ loginHall.length }} 个活动</h3>
-        <p v-for="a in loginHall" :key="'login-hall-' + a.id">{{ a.title }} 正式 {{ a.formal_count }}/{{ a.capacity }}<span v-if="a.start_time"> · {{ fmtWeekdayHM(a.start_time) }}</span><span v-if="a.status === 'ENDED'"> · 已结束</span><span v-else-if="isFull(a)"> · 已满员</span><span v-else-if="deadlinePassed(a)"> · 已截止</span></p>
-      </div>
       <div class="card login auth-card">
       <h3>登录</h3>
       <form @submit.prevent="login">
@@ -93,6 +89,19 @@
       <button type="button" class="ghost recovery-entry" @click="go('recovery')">忘记密码 / 账号被封禁？提交恢复申请</button>
       <div class="auth-switch-row">还没有账号？<button type="button" class="link-btn" @click="goAuth('register')">注册新账号</button></div>
       </div>
+      </div>
+      <aside class="card login-hall-aside" aria-labelledby="login-hall-title">
+        <h3 id="login-hall-title">当前大厅活动</h3>
+        <p class="meta login-sub">先睹为快：以下是大厅活动一览，登录后可查看详情、报名参加</p>
+        <div class="login-hall-summary">
+          <PagedList name="login-preview" label="大厅活动预览" :items="loginHall" :page-size="10" :page-info="listPageInfo['login-preview']" :request="api" :path="'/activities?' + pageQuerySize(10)" :session="token" :reset-key="listEpoch.login" :scroll-on-page="false" @rendered="resetLoginPreviewScroll" :map-items="rows => hallOrder(rows.filter(a => a.status !== 'CANCELLED'))" v-slot="{ pageItems }">
+          <div ref="loginPreviewItems" class="login-preview-items">
+          <p v-for="a in pageItems" :key="'login-hall-' + a.id">{{ a.title }} 正式 {{ a.formal_count }}/{{ a.capacity }}<span v-if="a.start_time"> · {{ fmtWeekdayHM(a.start_time) }}</span><span v-if="a.status === 'ENDED'"> · 已结束</span><span v-else-if="isFull(a)"> · 已满员</span><span v-else-if="deadlinePassed(a)"> · 已截止</span></p>
+          <p v-if="!pageItems.length" class="hint login-preview-empty">{{ loginPreviewEmptyText }}</p>
+          </div>
+          </PagedList>
+        </div>
+      </aside>
     </section>
 
     <section v-if="!user && view==='register'" class="register-page">
@@ -185,11 +194,25 @@
       <div v-if="!searchNoResult" class="hero-banner hall-hero"><img src="/img/hero.webp" alt="找个搭子：一起打球、玩桌游、学习" /></div>
       <div class="card hall-tools">
         <input v-model="q" aria-label="搜索活动" placeholder="试试搜：羽毛球、自习" />
+        <!-- 2026-11-22：原「时间段」单下拉拆为「日期 × 时段（按开始时刻）」两维，标签可见；两维 AND 组合。 -->
+        <label class="hall-filter">
+          <span class="hall-filter-label">日期</span>
+          <select v-model="dateFilter" aria-label="按日期筛选" @change="onDateFilterChange">
+            <option value="">全部日期</option><option value="今天">今天</option><option value="明天">明天</option><option value="周末">周末（周六/周日）</option><option value="custom">指定日期</option>
+          </select>
+        </label>
+        <label v-if="dateFilter === 'custom'" class="hall-filter hall-date-pick">
+          <span class="hall-filter-label">指定</span>
+          <input v-model="datePick" type="date" aria-label="指定日期" />
+        </label>
+        <label class="hall-filter">
+          <span class="hall-filter-label">时段（按开始时刻）</span>
+          <select v-model="timeSlot" aria-label="按时间段筛选（按开始时刻）">
+            <option value="">全部时段</option><option value="凌晨">凌晨 0–6 点</option><option value="上午 6–9 点">上午 6–9 点</option><option value="上午 9–12 点">上午 9–12 点</option><option value="下午">下午 12–18 点</option><option value="晚上 18–21 点">晚上 18–21 点</option><option value="晚上 21–24 点">晚上 21–24 点</option>
+          </select>
+        </label>
         <select v-model="campus" aria-label="按校区筛选">
-          <option value="">全部校区</option><option>望江</option><option>华西</option><option>江安</option><option>其他</option>
-        </select>
-        <select v-model="timeSlot" aria-label="按时间段筛选">
-          <option value="">全部时段</option><option value="今天">今天</option><option value="周末">周末（周六/周日）</option><option value="凌晨">凌晨 0–6 点</option><option value="上午 6–9 点">上午 6–9 点</option><option value="上午 9–12 点">上午 9–12 点</option><option value="下午">下午 12–18 点</option><option value="晚上 18–21 点">晚上 18–21 点</option><option value="晚上 21–24 点">晚上 21–24 点</option>
+          <option value="">全部校区</option><option>望江</option><option>华西</option><option>江安</option><option>眉山</option><option>其他</option>
         </select>
         <select v-model="category" aria-label="按类别筛选" @change="loadHall">
           <option value="">全部类别</option><option>羽毛球</option><option>桌游</option><option>学习组</option><option>其他</option>
@@ -209,7 +232,7 @@
       </div>
       <div v-if="!hallLoading && !loadError && !hallSearchIncomplete && !filteredHall.length" class="card empty-state">
         <p>{{ emptyHint }}</p>
-        <button v-if="timeSlot === '凌晨' && !q.trim()" type="button" class="ghost" @click="timeSlot = '晚上 21–24 点'">看看今晚 21–24 点的活动</button>
+        <button v-if="nightHint" type="button" class="ghost" @click="timeSlot = '晚上 21–24 点'">{{ nightHint }}</button>
         <!-- 任务 9（2026-11-18）：搜索 0 结果时给出按类别浏览的出路。 -->
         <p v-if="q.trim()" class="hint">没有含该词的活动，试试按类别浏览：<button class="link-btn" @click="browseCategory('羽毛球')">羽毛球</button> / <button class="link-btn" @click="browseCategory('桌游')">桌游</button> / <button class="link-btn" @click="browseCategory('学习组')">学习组</button> / <button class="link-btn" @click="browseCategory('其他')">其他</button></p>
         <div v-if="!q.trim()" class="card-cover"><img src="/img/hero.webp" alt="" /></div>
@@ -218,13 +241,14 @@
           <p class="search-suggestion-title">{{ searchSuggestion.title }}</p>
           <button class="ghost" @click="openDetail(searchSuggestion.id)">查看详情</button>
         </div>
-        <p v-if="q || campus || timeSlot || category">要不要自己发一个？</p>
-        <button v-if="q || campus || timeSlot || category" class="primary" @click="goPublishWithQuery">去发活动</button>
+        <p v-if="q || campus || dateFilter || timeSlot || category">要不要自己发一个？</p>
+        <button v-if="q || campus || dateFilter || timeSlot || category" class="primary" @click="goPublishWithQuery">去发活动</button>
         <p v-if="q" class="hint">求职、实习、竞赛组队等交流类活动请选择类别「学习组」，在标题写明关键词；小众兴趣（如健身房、音乐）请选择类别「其他」，在标题和介绍里写明关键词，方便别人搜到。</p>
         <button v-if="q" class="ghost" @click="clearSearch">看看最近的活动</button>
       </div>
+      <PagedList name="hall-active" stable-order @rendered="drawCapRings" label="大厅活动" :items="hallActiveCards" :page-size="API_PAGE_SIZE" :load-more="loadMoreHall" :has-more="hallHasMore" :busy="hallLoading || hallMoreBusy" :source-page="hallPage" :page-info="listPageInfo.hall" :session="token" :reset-key="[listEpoch.hall, q, category, campus, dateFilter, dateFilter === 'custom' ? datePick : '', timeSlot, onlyHasSeats].join('|')" v-slot="{ pageItems }">
       <div class="hall-grid">
-        <div v-for="a in hallActiveCards" :key="a.id" class="card hall-card">
+        <div v-for="a in pageItems" :key="a.id" class="card hall-card">
           <div class="card-cover hall-cover"><img :src="coverImg(a)" alt="" loading="lazy" /></div>
           <div class="card-body">
             <div class="card-head">
@@ -248,12 +272,14 @@
           </div>
         </div>
       </div>
+      </PagedList>
       <!-- 任务 4（2026-11-21）：已结束活动用原生 details 折叠；默认收起，不占卡片位置。
            筛选/搜索生效时 hallEndedCards 为空，保持原来的筛选行为。 -->
       <details v-if="hallEndedCards.length" class="hall-ended-fold">
         <summary>已结束的活动（{{ hallEndedCards.length }} 个）</summary>
+        <PagedList name="hall-ended" stable-order @rendered="drawCapRings" label="已结束活动" :items="hallEndedCards" :page-size="API_PAGE_SIZE" :load-more="loadMoreHall" :has-more="hallHasMore" :busy="hallLoading || hallMoreBusy" :source-page="hallPage" :page-info="listPageInfo.hall" :session="token" :reset-key="listEpoch.hall" v-slot="{ pageItems }">
         <div class="hall-grid">
-          <div v-for="a in hallEndedCards" :key="'ended-' + a.id" class="card hall-card">
+          <div v-for="a in pageItems" :key="'ended-' + a.id" class="card hall-card">
             <div class="card-cover hall-cover"><img :src="coverImg(a)" alt="" loading="lazy" /></div>
             <div class="card-body">
               <div class="card-head">
@@ -277,8 +303,9 @@
             </div>
           </div>
         </div>
+        </PagedList>
       </details>
-      <div v-if="hallHasMore || hallMoreError" class="card">
+      <div v-if="hallMoreError" class="card">
         <p v-if="hallMoreError" class="field-hint warn-hint" role="alert">{{ hallMoreError }}<span v-if="q.trim()">；搜索范围尚未读取完整。</span></p>
         <button class="ghost" :disabled="hallMoreBusy || hallLoading" @click="retryMoreHall">{{ hallMoreBusy ? '加载中…' : hallMoreError ? '重试加载更多活动' : '加载更多活动' }}</button>
       </div>
@@ -404,13 +431,15 @@
           <p class="hint">以下为历史事件，当前状态以本页状态区为准。</p>
           <p v-if="partHistory.loading" role="status">正在读取参与记录…</p>
           <div v-else-if="partHistory.error" role="alert"><p>{{ partHistory.error }}</p><button type="button" class="ghost" @click="loadPartHistory">重试读取记录</button></div>
-          <ol v-else-if="partHistory.items.length">
-            <li v-for="event in partHistory.items" :key="event.id">
+          <PagedList v-else-if="partHistory.items.length" name="part-history" label="本人参与事件" :items="partHistory.items" :reset-key="partHistory.pid" v-slot="{ pageItems, startIndex }">
+          <ol :start="startIndex + 1">
+            <li v-for="event in pageItems" :key="event.id">
               <p><strong>{{ partEventTitle(event) }}</strong> · {{ fmtWeek(event.created_at) }}</p>
               <p v-if="partEventTransition(event)" class="meta">{{ partEventTransition(event) }}</p>
               <p v-if="partEventDetail(event)" class="hint">{{ partEventDetail(event) }}</p>
             </li>
           </ol>
+          </PagedList>
           <p v-else-if="partHistory.loaded">暂无参与事件记录。</p>
         </details>
         <p v-if="detail.description" class="info-line"><span class="info-label">介绍</span>{{ detail.description }}</p>
@@ -454,7 +483,8 @@
           <OrganizerRoster :state="detailRosterState" :refreshing="detailRefreshing" :user-id="user.id" :invitations="detail.pending_invitations || []" :locked="cardActionLocked(detail.activity_id || detail.id)" @retry="loadDetailRoster" @refresh="refreshDetailRoster" @tab="type => detailRosterState.tab = type" @page="changeDetailRosterPage" @remove="row => removeMember(row, detail.activity_id || detail.id)" />
           <div v-if="detail.messages">
             <h4>收到的留言</h4>
-            <div v-for="m in detail.messages" :key="'msg-' + m.id" class="message-item">
+            <PagedList name="detail-messages" label="收到的留言" :items="detail.messages" :reset-key="detail.activity_id || detail.id" v-slot="{ pageItems }">
+            <div v-for="m in pageItems" :key="'msg-' + m.id" class="message-item">
               <p><b>{{ m.sender_nickname }}</b>　<span class="nowrap">{{ fmtWeek(m.created_at) }}</span></p>
               <p>{{ m.content }}</p>
               <p v-if="m.reply" class="hint">你的回复（{{ fmtWeek(m.reply.created_at) }}）：{{ m.reply.content }}</p>
@@ -463,6 +493,7 @@
                 <button class="ghost" @click="replyMessage(detail.activity_id || detail.id, m.id)">回复</button>
               </template>
             </div>
+            </PagedList>
             <p v-if="!detail.messages.length" class="meta">暂无留言。</p>
           </div>
           <div v-if="detail.status === 'RUNNING'" class="checkin-box">
@@ -474,7 +505,8 @@
           <div v-if="detail.status === 'ENDED'" class="attendance-box">
             <h4>出勤核对</h4>
             <p v-if="!attendanceList.length" class="meta">暂无出勤记录。</p>
-            <div v-for="a in attendanceList" :key="'att-' + a.user_id" class="attendance-row">
+            <PagedList name="detail-attendance" label="出勤核对名单" :items="attendanceList" :reset-key="detail.activity_id || detail.id" v-slot="{ pageItems }">
+            <div v-for="a in pageItems" :key="'att-' + a.user_id" class="attendance-row">
               <span>{{ a.nickname }}：{{ a.checkin_at ? ('签到 ' + fmtWeek(a.checkin_at)) : '未签到' }}</span>
               <select v-model="a._result" :disabled="!!a.finalized_at">
                 <option value="PRESENT">到场</option><option value="ABSENT_VERIFIED">核实缺席</option>
@@ -484,6 +516,7 @@
               <button class="ghost" :disabled="!!a.finalized_at || savingAttendanceId === a.user_id" @click="saveAttendance(detail.activity_id || detail.id, a)">保存</button>
               <span v-if="a.finalized_at" class="hint">已定版</span>
             </div>
+            </PagedList>
             <p class="hint">核对期为活动结束后 24 小时；把有签到改判缺席、无签到改判到场或更正已有结论时必须填写依据。</p>
           </div>
           <div v-if="detail.status === 'OPEN'" class="organizer-actions">
@@ -544,12 +577,14 @@
         <p v-if="myMessagesError && !detail.roster" class="field-hint warn-hint">留言加载失败，请稍后重试 <button class="ghost" @click="loadMyMessages(detail.activity_id || detail.id)">重试</button></p>
         <div v-if="myMessages.length && !detail.roster" class="my-messages">
           <h4>我发过的留言</h4>
-          <div v-for="m in myMessages" :key="'mm-' + m.id" class="message-item">
+          <PagedList name="my-messages" label="我发过的留言" :items="myMessages" :reset-key="detail.activity_id || detail.id" v-slot="{ pageItems }">
+          <div v-for="m in pageItems" :key="'mm-' + m.id" class="message-item">
             <p><span class="nowrap">{{ fmtWeek(m.created_at) }}</span></p>
             <p>{{ m.content }}</p>
             <p v-if="m.reply" class="hint">组织者回复（{{ fmtWeek(m.reply.created_at) }}）：{{ m.reply.content }}</p>
             <p v-else class="hint">组织者尚未回复</p>
           </div>
+          </PagedList>
         </div>
         <details class="term-help">
           <summary>术语解释：候补 / 递补 / 预留 / 正式成员</summary>
@@ -595,7 +630,8 @@
       </div>
       <div v-if="myTab==='organized'">
         <div v-if="orgError" class="card load-error"><p>我发布的活动加载失败，请稍后重试</p><button class="primary" :disabled="orgMoreBusy" @click="loadOrganized(orgRetryAppend)">重试</button></div>
-        <div v-for="o in organized" :key="'org-' + o.id" class="card">
+        <PagedList name="my-organized" label="我发布的活动" :items="organized" :page-size="50" :load-more="loadMoreOrganized" :has-more="orgHasMore" :busy="orgMoreBusy" :source-page="orgPage" :page-info="listPageInfo.org" :session="token" :reset-key="listEpoch.org" v-slot="{ pageItems }">
+        <div v-for="o in pageItems" :key="'org-' + o.id" class="card">
           <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(o.id)">{{ o.title }} <span class="activity-no">#{{ o.id }}</span></button></h3>
           <p>
             <span class="badge">{{ o.category }}</span><span class="badge">{{ o.location }}</span>
@@ -606,15 +642,16 @@
           <button @click="openDetail(o.id)">查看详情</button>
           <button v-if="o.status !== 'CANCELLED'" @click="openRoster(o.id)">查看名单</button>
         </div>
+        </PagedList>
         <p v-if="orgMoreBusy && !organized.length" class="meta" role="status">正在读取我发布的活动…</p>
         <div v-if="!organized.length && !orgError && !orgMoreBusy" class="meta"><p>暂无组织的活动。</p><button class="ghost" @click="go('publish')">去发布活动</button></div>
-        <div v-if="orgHasMore" class="card"><button class="ghost" :disabled="orgMoreBusy" @click="loadMoreOrganized">{{ orgMoreBusy ? '加载中…' : '加载更多活动' }}</button></div>
       </div>
       <div v-else>
         <div v-if="myTab === 'waiting' && acceptSuccess" class="card"><h3 class="card-title">✓ 已接受递补，成为正式成员</h3><p class="meta">活动「{{ acceptSuccess.title }}」已在「已报名」中。</p><button class="ghost" @click="goSignedFromAccept()">查看我报名的活动</button></div>
         <div v-if="myTab === 'waiting' && notifInviteMissing" class="card" role="status"><h3 class="card-title">{{ notifInviteMissing.error ? '暂时无法查询这条通知的目标' : '这条邀请已处理或已失效' }}</h3><p class="meta">{{ notifInviteMissing.error ? '读取失败不代表邀请失效，请重新查询或查看原活动。' : '当前没有对应的有效邀请；旧通知不会替你接受或拒绝新的邀请。' }}</p><button v-if="notifInviteMissing.error" class="ghost" @click="viewWaitingFromNotif(notifInviteMissing.notification)">重新查询通知目标</button><button class="ghost" @click="openDetail(notifInviteMissing.activityId)">查看原活动详情</button></div>
         <div v-if="myError" class="card load-error"><p>我的活动加载失败，请稍后重试</p><button class="primary" :disabled="myMoreBusy" @click="loadMy(myRetryAppend)">重试</button></div>
-        <template v-if="myTab === 'waiting'"><template v-for="grp in myWaitingGroups" :key="grp.key"><h3 v-if="grp.items.length" class="subhead">{{ grp.title }}</h3><div v-for="p in grp.items" :key="p.id" :data-part-id="p.id" tabindex="-1" :class="{ 'notif-target-card': highlightPartId === p.id }" class="card">
+        <PagedList :key="myTab" ref="myListPager" :stable-order="myTab === 'waiting'" :name="'my-' + myTab" label="我的活动" :items="myTab === 'waiting' ? myWaitingGroups.flatMap(group => group.items) : myFiltered" :page-size="50" :load-more="loadMoreMy" :has-more="myHasMore" :busy="myMoreBusy" :source-page="myPage" :page-info="listPageInfo.my" :session="token" :reset-key="listEpoch.my" v-slot="{ pageItems }">
+        <template v-if="myTab === 'waiting'"><template v-for="grp in myWaitingGroups" :key="grp.key"><h3 v-if="grp.items.some(p => pageItems.includes(p))" class="subhead">{{ grp.title }}</h3><div v-for="p in grp.items.filter(p => pageItems.includes(p))" :key="p.id" :data-part-id="p.id" tabindex="-1" :class="{ 'notif-target-card': highlightPartId === p.id }" class="card">
           <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(p.activity_id)">{{ p.title }}</button></h3>
           <p class="meta card-meta">状态：{{ myStatusText(p) }}<span v-if="p.status === 'WAITING' && rankOf(p)">，第 {{ rankOf(p) }} 名</span>　地点：{{ p.location }}　<span class="nowrap">开始：{{ fmtWeek(p.start_time) }}<span v-if="p.end_time">–{{ fmtHM(p.end_time) }}</span></span>
             <span v-if="p.invitation_expires_at && !queueClosed(p)">　请在 <span class="nowrap">{{ fmtWeek(p.invitation_expires_at) }}</span> 前确认</span>
@@ -627,7 +664,7 @@
           <button v-if="p.invitation_id && p.status==='INVITED' && !queueClosed(p) && inviteSecondsLeft(p.invitation_expires_at) !== null" class="primary" :disabled="invitationLocked(p.invitation_id)" @click="accept(p.invitation_id, { activityId: p.activity_id, title: p.title })">接受递补</button>
           <button v-if="p.invitation_id && p.status==='INVITED' && !queueClosed(p) && inviteSecondsLeft(p.invitation_expires_at) !== null" class="warn" :disabled="invitationLocked(p.invitation_id)" @click="reject(p.invitation_id)">拒绝递补</button>
         </div></template></template>
-        <div v-else v-for="p in myFiltered" :key="p.id" :data-part-id="p.id" tabindex="-1" :class="{ 'notif-target-card': highlightPartId === p.id }" class="card">
+        <div v-else v-for="p in pageItems" :key="p.id" :data-part-id="p.id" tabindex="-1" :class="{ 'notif-target-card': highlightPartId === p.id }" class="card">
           <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(p.activity_id)">{{ p.title }}</button></h3>
           <p class="meta card-meta">状态：{{ myStatusText(p) }}<span v-if="p.status === 'WAITING' && rankOf(p)">，第 {{ rankOf(p) }} 名</span>　地点：{{ p.location }}　<span class="nowrap">开始：{{ fmtWeek(p.start_time) }}<span v-if="p.end_time">–{{ fmtHM(p.end_time) }}</span></span>
             <span v-if="p.invitation_expires_at && !queueClosed(p)">　请在 <span class="nowrap">{{ fmtWeek(p.invitation_expires_at) }}</span> 前确认</span>
@@ -640,10 +677,10 @@
           <button v-if="p.invitation_id && p.status==='INVITED' && !queueClosed(p) && inviteSecondsLeft(p.invitation_expires_at) !== null" class="primary" :disabled="invitationLocked(p.invitation_id)" @click="accept(p.invitation_id, { activityId: p.activity_id, title: p.title })">接受递补</button>
           <button v-if="p.invitation_id && p.status==='INVITED' && !queueClosed(p) && inviteSecondsLeft(p.invitation_expires_at) !== null" class="warn" :disabled="invitationLocked(p.invitation_id)" @click="reject(p.invitation_id)">拒绝递补</button>
         </div>
+        </PagedList>
         <p v-if="myMoreBusy && !myFiltered.length" class="meta" role="status">正在读取我的活动…</p>
         <p v-if="!myFiltered.length && !myError && !myMoreBusy" class="meta">{{ myEmptyText }}</p>
         <div v-if="!myFiltered.length && !myError && !myMoreBusy"><button class="ghost" @click="go('hall')">去大厅</button></div>
-        <div v-if="myHasMore" class="card"><button class="ghost" :disabled="myMoreBusy" @click="loadMoreMy">{{ myMoreBusy ? '加载中…' : '加载更多活动' }}</button></div>
       </div>
       <details class="my-gov-details">
         <summary>我的信用 · 申诉 · 举报<span v-if="credit">（信用分 {{ credit.score }}）</span></summary>
@@ -651,11 +688,13 @@
           <h3 class="card-title">我的信用</h3>
           <p>信用分：<b class="credit-score">{{ credit.score }}</b> <span class="meta">（初始 100 分；到场加 2 分，确认缺席扣 10 分；0–100 分）</span></p>
           <div v-if="creditEntries.length">
-            <p v-for="en in creditEntries" :key="en.id" class="meta">
+            <PagedList name="credit" label="信用流水" :items="creditEntries" :page-size="50" :page-info="listPageInfo.credit" :request="api" path="/me/credit" response-key="entries" :session="token" v-slot="{ pageItems }">
+            <p v-for="en in pageItems" :key="en.id" class="meta">
               {{ en.activity_title }}：{{ creditResultText(en.fact_result) }}
               <b :class="en.delta < 0 ? 'credit-down' : (en.delta > 0 ? 'credit-up' : '')">{{ en.delta > 0 ? '+' + en.delta : en.delta }}</b>
               （{{ en.score_before }} → {{ en.score_after }}）<span class="nowrap">{{ fmtWeek(en.settled_at) }}</span>
             </p>
+            </PagedList>
           </div>
           <p v-else class="meta">你还没有出勤记录。出勤结果确认后会自动结算。</p>
         </div>
@@ -663,20 +702,24 @@
           <div class="card">
             <h3 class="card-title">我的申诉</h3>
             <p v-if="!myAppeals.length" class="meta">暂无申诉记录。</p>
-            <div v-for="a in myAppeals" :key="'my-appeal-' + a.id" class="gov-row">
+            <PagedList name="my-appeals" label="我的申诉" :items="myAppeals" :page-size="50" :page-info="listPageInfo['my-appeals']" :request="api" path="/appeals/mine" :session="token" v-slot="{ pageItems }">
+            <div v-for="a in pageItems" :key="'my-appeal-' + a.id" class="gov-row">
               <p>活动 #{{ a.activity_id ?? '—' }} <span class="badge">{{ appealStateText(a.state) }}</span></p>
               <p class="meta">提交：<span class="nowrap">{{ fmtWeek(a.submitted_at) }}</span><span v-if="a.reviewed_at">　复核：<span class="nowrap">{{ fmtWeek(a.reviewed_at) }}</span></span></p>
               <p v-if="a.reason" class="meta">理由：{{ a.reason }}</p>
             </div>
+            </PagedList>
           </div>
           <div class="card">
             <h3 class="card-title">我的举报</h3>
             <p v-if="!myComplaints.length" class="meta">暂无举报记录。</p>
-            <div v-for="c in myComplaints" :key="'my-complaint-' + c.id" class="gov-row">
+            <PagedList name="my-complaints" label="我的举报" :items="myComplaints" :page-size="50" :page-info="listPageInfo['my-complaints']" :request="api" path="/complaints/mine" :session="token" v-slot="{ pageItems }">
+            <div v-for="c in pageItems" :key="'my-complaint-' + c.id" class="gov-row">
               <p><span v-if="c.activity_title">活动「{{ c.activity_title }}」</span><span v-if="c.subject_nickname">　对象：{{ c.subject_nickname }}</span><span v-if="!c.activity_title && !c.subject_nickname">举报记录 #{{ c.id }}</span></p>
               <p class="meta"><span class="badge">{{ c.category }}</span><span class="badge">{{ complaintStateText(c.state) }}</span></p>
               <p class="meta">提交：<span class="nowrap">{{ fmtWeek(c.submitted_at) }}</span></p>
             </div>
+            </PagedList>
           </div>
         </div>
       </details>
@@ -752,7 +795,8 @@
         <OrganizerRoster :state="rosterState" :refreshing="rosterLoading" :user-id="user.id" :invitations="rosterActivity.pending_invitations || []" :locked="cardActionLocked(rosterActivity.activity_id || rosterActivity.id)" @retry="loadStandaloneRoster" @refresh="refreshStandaloneRoster" @tab="type => rosterState.tab = type" @page="changeStandaloneRosterPage" @remove="row => removeMember(row, rosterActivity.activity_id || rosterActivity.id)" />
         <div v-if="rosterActivity.messages">
           <h4>收到的留言</h4>
-          <div v-for="m in rosterActivity.messages" :key="'rm-' + m.id" class="message-item">
+          <PagedList name="roster-messages" label="名单页收到的留言" :items="rosterActivity.messages" :reset-key="rosterActivity.activity_id || rosterActivity.id" v-slot="{ pageItems }">
+          <div v-for="m in pageItems" :key="'rm-' + m.id" class="message-item">
             <p><b>{{ m.sender_nickname }}</b>　<span class="nowrap">{{ fmtWeek(m.created_at) }}</span></p>
             <p>{{ m.content }}</p>
             <p v-if="m.reply" class="hint">你的回复（{{ fmtWeek(m.reply.created_at) }}）：{{ m.reply.content }}</p>
@@ -761,6 +805,7 @@
               <button class="ghost" @click="replyMessage(rosterActivity.activity_id || rosterActivity.id, m.id)">回复</button>
             </template>
           </div>
+          </PagedList>
           <p v-if="!rosterActivity.messages.length" class="meta">暂无留言。</p>
         </div>
       </div>
@@ -783,7 +828,8 @@
         <p>通知加载失败，请稍后重试</p>
         <button class="primary" @click="loadNotif">重试</button>
       </div>
-      <div v-for="g in visibleGroups" :key="g.key" class="card notif-row notif-card" :class="{'notif-unread': groupHasUnread(g)}" @click="readOne(g.latest)">
+      <PagedList name="notifications" label="通知组" :items="visibleGroups" :page-size="API_PAGE_SIZE" :load-more="loadMoreNotif" :has-more="notifHasMore" :busy="notifMoreBusy" :source-page="notifPage" :page-info="listPageInfo.notifications" :session="token" :reset-key="listEpoch.notif + '|' + notifFilter" v-slot="{ pageItems }">
+      <div v-for="g in pageItems" :key="g.key" class="card notif-row notif-card" :class="{'notif-unread': groupHasUnread(g)}" @click="readOne(g.latest)">
         <div class="notif-badge-row">
           <span class="badge badge-type" :class="{'badge-type-accent': g.latest.type === '邀请'}">{{ notifTypeText(notifGroupType(g.latest)) }}</span>
           <span v-if="g.count > 1" class="notif-group-count">· 共 {{ g.count }} 条</span>
@@ -800,11 +846,13 @@
         <p v-if="g.count > 1" class="meta notif-fold-note">同一活动 30 分钟内还有 {{ g.count - 1 }} 条同类通知，已折叠为最新一条。</p>
         <button v-if="g.count > 1" class="ghost notif-fold-toggle" @click.stop="toggleGroup(g.key)">{{ expandedGroups.has(g.key) ? '收起折叠的通知' : '展开被折叠的 ' + (g.count - 1) + ' 条' }}</button>
         <div v-if="expandedGroups.has(g.key)" class="notif-fold-list">
-          <button v-for="(n, i) in g.items" :key="'fold-' + n.id" type="button" class="notif-fold-item" :aria-label="(n.read_at ? '通知：' : '标为已读：') + n.content" @click.stop="readOne(n)">
+          <PagedList name="notif-fold" label="折叠通知" :items="g.items" v-slot="{ pageItems: foldedItems, startIndex }">
+          <button v-for="(n, i) in foldedItems" :key="'fold-' + n.id" type="button" class="notif-fold-item" :aria-label="(n.read_at ? '通知：' : '标为已读：') + n.content" @click.stop="readOne(n)">
             <span v-if="!n.read_at" class="notif-dot" aria-hidden="true"></span>
-            <span class="notif-fold-text">{{ notifTypeText(notifGroupType(n)) }}　第 {{ i + 1 }} 条　{{ n.content }}<span v-if="notifHasRank(n)" class="meta">（发通知时的名次）</span></span>
+            <span class="notif-fold-text">{{ notifTypeText(notifGroupType(n)) }}　第 {{ startIndex + i + 1 }} 条　{{ n.content }}<span v-if="notifHasRank(n)" class="meta">（发通知时的名次）</span></span>
             <span class="notif-fold-time nowrap">{{ fmtWeek(n.created_at) }}</span>
           </button>
+          </PagedList>
         </div>
         <div v-if="(notifInvitationActive(g.latest)) || (g.latest.type === '候补' && notifHasRank(g.latest)) || g.latest.activity_id != null" class="notif-action">
           <span class="notif-action-left">
@@ -816,9 +864,7 @@
         </div>
         <p v-else class="meta notif-time-only">{{ fmtWeek(g.latest.created_at) }}</p>
       </div>
-      <div v-if="notifHasMore" class="card">
-        <button class="ghost" :disabled="notifMoreBusy" @click="loadMoreNotif">{{ notifMoreBusy ? '加载中…' : '加载更多通知' }}</button>
-      </div>
+      </PagedList>
       <p v-if="notifFilter==='all' && !groupedNotifs.length && !notifError" class="meta">暂无通知。</p>
       <div v-if="notifFilter==='unread' && !visibleGroups.length && !notifError && !notifHasMore" class="notif-empty">
         <p class="meta">没有未读通知</p>
@@ -828,10 +874,11 @@
 
     <section v-if="user && user.is_admin && view==='admin'" class="admin-page">
       <h2 class="subhead">治理工作台</h2>
+      <SectionNav :items="adminSections" />
       <p class="meta">待办总览与各队列；所有处理都会记入治理审计，进入本页或每次操作后自动刷新。</p>
       <p v-if="adminLoading" class="meta">加载中…</p>
       <div class="admin-grid">
-        <div class="card">
+        <div id="admin-overview" class="card admin-section-anchor" tabindex="-1">
           <h3>总览</h3>
           <div v-if="adminData.overview" class="overview-grid">
             <p><b>{{ adminData.overview.complaints_pending ?? 0 }}</b><span class="meta">待处理举报</span></p>
@@ -845,15 +892,16 @@
           <p v-else class="meta">暂无总览数据。</p>
         </div>
 
-        <div class="card">
+        <div id="admin-complaints" class="card admin-section-anchor" tabindex="-1">
           <h3>举报队列</h3>
           <p v-if="!adminData.complaints.length" class="meta">暂无待处理举报。</p>
-          <div v-for="c in adminData.complaints" :key="'ac-' + c.id" class="gov-row">
+          <PagedList name="admin-complaints" label="举报队列" :items="adminData.complaints" :page-size="50" :page-info="listPageInfo['admin-complaints']" :request="api" path="/admin/complaints?state=PENDING" :session="token" :map-items="rows => rows.map(c => ({ ...c, _outcome: 'RESOLVED', _result: '' }))" v-slot="{ pageItems }">
+          <div v-for="c in pageItems" :key="'ac-' + c.id" class="gov-row">
             <p><b>{{ c.applicant_nickname || ('用户 #' + (c.applicant_id ?? '')) }}</b> <span class="badge">{{ c.category }}</span> <span class="meta">对象：{{ c.activity_title ? '活动「' + c.activity_title + '」' : (c.subject_nickname ? '用户「' + c.subject_nickname + '」' : '—') }}</span></p>
             <p class="meta">{{ c.reason }}</p>
             <p class="meta"><span class="nowrap">{{ fmtWeek(c.submitted_at) }}</span></p>
             <p v-if="c.accept_deadline_at || c.handle_deadline_at" class="meta">受理截止：<span class="nowrap">{{ fmtWeek(c.accept_deadline_at) }}</span>　处理截止：<span class="nowrap">{{ fmtWeek(c.handle_deadline_at) }}</span><span v-if="c.overdue" class="badge badge-full">已逾期</span><span v-if="(c.extended_workdays ?? 0) > 0" class="badge">已延期 {{ c.extended_workdays }} 个工作日</span></p>
-            <div v-if="(c.extensions || []).length" class="meta"><p v-for="ex in c.extensions" :key="'ext-COMPLAINT-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></div>
+            <PagedList v-if="(c.extensions || []).length" class="meta" :name="'admin-complaint-extensions-' + c.id" label="举报延期记录" :items="c.extensions" v-slot="{ pageItems: extensionsPage }"><p v-for="ex in extensionsPage" :key="'ext-COMPLAINT-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></PagedList>
             <button class="ghost" @click="toggleDeadlineExt('COMPLAINT', c.id)">延期登记</button>
             <div v-if="adminExtKey === 'COMPLAINT-' + c.id" class="ban-impact">
               <label class="field-label">延期原因</label>
@@ -868,17 +916,19 @@
             <input v-model="c._result" maxlength="1000" placeholder="处理结论（必填）" />
             <button class="primary" :disabled="adminBusyKey === 'complaint-' + c.id" @click="handleComplaint(c)">处理</button>
           </div>
+          </PagedList>
         </div>
 
-        <div class="card">
+        <div id="admin-appeals" class="card admin-section-anchor" tabindex="-1">
           <h3>申诉队列</h3>
           <p v-if="!adminData.appeals.length" class="meta">暂无待复核申诉。</p>
-          <div v-for="a in adminData.appeals" :key="'aap-' + a.id" class="gov-row">
+          <PagedList name="admin-appeals" label="申诉队列" :items="adminData.appeals" :page-size="50" :page-info="listPageInfo['admin-appeals']" :request="api" path="/admin/appeals?state=PENDING" :session="token" :map-items="rows => rows.map(a => ({ ...a, _outcome: 'UPHOLD', _new_result: 'PRESENT', _result: '' }))" v-slot="{ pageItems }">
+          <div v-for="a in pageItems" :key="'aap-' + a.id" class="gov-row">
             <p><b>{{ a.applicant_nickname || ('用户 #' + (a.applicant_id ?? '')) }}</b> <span class="activity-no">决定 #{{ a.decision_id }}</span> <span class="meta">（{{ a.decision_type || '—' }}）</span></p>
             <p class="meta">{{ a.reason }}</p>
             <p class="meta"><span class="nowrap">{{ fmtWeek(a.submitted_at) }}</span></p>
             <p v-if="a.accept_deadline_at || a.handle_deadline_at" class="meta">受理截止：<span class="nowrap">{{ fmtWeek(a.accept_deadline_at) }}</span>　处理截止：<span class="nowrap">{{ fmtWeek(a.handle_deadline_at) }}</span><span v-if="a.overdue" class="badge badge-full">已逾期</span><span v-if="(a.extended_workdays ?? 0) > 0" class="badge">已延期 {{ a.extended_workdays }} 个工作日</span></p>
-            <div v-if="(a.extensions || []).length" class="meta"><p v-for="ex in a.extensions" :key="'ext-APPEAL-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></div>
+            <PagedList v-if="(a.extensions || []).length" class="meta" :name="'admin-appeal-extensions-' + a.id" label="申诉延期记录" :items="a.extensions" v-slot="{ pageItems: extensionsPage }"><p v-for="ex in extensionsPage" :key="'ext-APPEAL-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></PagedList>
             <button class="ghost" @click="toggleDeadlineExt('APPEAL', a.id)">延期登记</button>
             <div v-if="adminExtKey === 'APPEAL-' + a.id" class="ban-impact">
               <label class="field-label">延期原因</label>
@@ -894,9 +944,10 @@
             <input v-model="a._result" maxlength="1000" placeholder="复核说明（可选）" />
             <button class="primary" :disabled="adminBusyKey === 'appeal-' + a.id" @click="reviewAppeal(a)">复核</button>
           </div>
+          </PagedList>
         </div>
 
-        <div class="card">
+        <div id="admin-recovery" class="card admin-section-anchor" tabindex="-1">
           <h3>恢复申请队列</h3>
           <div v-if="adminResetCred" class="cred-box">
             <p><b>重置凭据（仅显示一次）</b></p>
@@ -906,13 +957,14 @@
             <button class="ghost" @click="adminResetCred = null">已转交，关闭</button>
           </div>
           <p v-if="!adminData.recovery.length" class="meta">暂无待审核恢复申请。</p>
-          <div v-for="r in adminData.recovery" :key="'ar-' + r.id" class="gov-row">
+          <PagedList name="admin-recovery" label="恢复申请队列" :items="adminData.recovery" :page-size="50" :page-info="listPageInfo['admin-recovery']" :request="api" path="/admin/recovery?state=PENDING" :session="token" :map-items="rows => rows.map(r => ({ ...r, _note: '' }))" v-slot="{ pageItems }">
+          <div v-for="r in pageItems" :key="'ar-' + r.id" class="gov-row">
             <p><b>{{ r.account }}</b>（{{ r.nickname }}） <span class="badge">{{ recoveryTypeText(r.request_type) }}</span></p>
             <p class="meta">联系方式：{{ r.contact || '—' }}</p>
             <p class="meta">{{ r.reason }}</p>
             <p class="meta"><span class="nowrap">{{ fmtWeek(r.applied_at) }}</span></p>
             <p v-if="r.accept_deadline_at || r.handle_deadline_at" class="meta">受理截止：<span class="nowrap">{{ fmtWeek(r.accept_deadline_at) }}</span>　处理截止：<span class="nowrap">{{ fmtWeek(r.handle_deadline_at) }}</span><span v-if="r.overdue" class="badge badge-full">已逾期</span><span v-if="(r.extended_workdays ?? 0) > 0" class="badge">已延期 {{ r.extended_workdays }} 个工作日</span></p>
-            <div v-if="(r.extensions || []).length" class="meta"><p v-for="ex in r.extensions" :key="'ext-RECOVERY-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></div>
+            <PagedList v-if="(r.extensions || []).length" class="meta" :name="'admin-recovery-extensions-' + r.id" label="恢复申请延期记录" :items="r.extensions" v-slot="{ pageItems: extensionsPage }"><p v-for="ex in extensionsPage" :key="'ext-RECOVERY-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></PagedList>
             <button class="ghost" @click="toggleDeadlineExt('RECOVERY', r.id)">延期登记</button>
             <div v-if="adminExtKey === 'RECOVERY-' + r.id" class="ban-impact">
               <label class="field-label">延期原因</label>
@@ -925,16 +977,18 @@
             <button class="primary" :disabled="adminBusyKey === 'recovery-' + r.id" @click="reviewRecovery(r, 'APPROVE')">批准</button>
             <button class="warn" :disabled="adminBusyKey === 'recovery-' + r.id" @click="reviewRecovery(r, 'REJECT')">驳回</button>
           </div>
+          </PagedList>
         </div>
 
-        <div class="card">
+        <div id="admin-credit-reviews" class="card admin-section-anchor" tabindex="-1">
           <h3>信用审查队列</h3>
           <p v-if="!adminData.creditReviews.length" class="meta">暂无待处理信用审查。</p>
-          <div v-for="cr in adminData.creditReviews" :key="'cr-' + cr.id" class="gov-row">
+          <PagedList name="admin-credit-reviews" label="信用审查队列" :items="adminData.creditReviews" :page-size="50" :page-info="listPageInfo['admin-credit-reviews']" :request="api" path="/admin/credit-reviews?state=PENDING" :session="token" v-slot="{ pageItems }">
+          <div v-for="cr in pageItems" :key="'cr-' + cr.id" class="gov-row">
             <p><b>{{ cr.nickname || ('用户 #' + (cr.user_id ?? '')) }}</b> <span class="badge">30 日缺席 {{ cr.absence_count ?? '—' }} 次</span></p>
             <p class="meta">窗口：<span class="nowrap">{{ fmtWeek(cr.window_start) }}</span> – <span class="nowrap">{{ fmtWeek(cr.window_end) }}</span></p>
             <p v-if="cr.accept_deadline_at || cr.handle_deadline_at" class="meta">受理截止：<span class="nowrap">{{ fmtWeek(cr.accept_deadline_at) }}</span>　处理截止：<span class="nowrap">{{ fmtWeek(cr.handle_deadline_at) }}</span><span v-if="cr.overdue" class="badge badge-full">已逾期</span><span v-if="(cr.extended_workdays ?? 0) > 0" class="badge">已延期 {{ cr.extended_workdays }} 个工作日</span></p>
-            <div v-if="(cr.extensions || []).length" class="meta"><p v-for="ex in cr.extensions" :key="'ext-CREDIT_REVIEW-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></div>
+            <PagedList v-if="(cr.extensions || []).length" class="meta" :name="'admin-credit-review-extensions-' + cr.id" label="信用审查延期记录" :items="cr.extensions" v-slot="{ pageItems: extensionsPage }"><p v-for="ex in extensionsPage" :key="'ext-CREDIT_REVIEW-' + ex.id">延期 {{ ex.extend_workdays }} 个工作日：{{ ex.reason }}（<span class="nowrap">{{ fmtWeek(ex.created_at) }}</span>）</p></PagedList>
             <button class="ghost" @click="toggleDeadlineExt('CREDIT_REVIEW', cr.id)">延期登记</button>
             <div v-if="adminExtKey === 'CREDIT_REVIEW-' + cr.id" class="ban-impact">
               <label class="field-label">延期原因</label>
@@ -946,16 +1000,18 @@
             <button class="ghost" :disabled="adminBusyKey === 'credit-' + cr.id" @click="handleCreditReview(cr, 'REVIEWED')">已审查</button>
             <button class="warn" :disabled="adminBusyKey === 'credit-' + cr.id" @click="handleCreditReview(cr, 'DISMISSED')">忽略</button>
           </div>
+          </PagedList>
         </div>
 
-        <div class="card">
+        <div id="admin-bans-section" class="card admin-section-anchor" tabindex="-1">
           <h3>封禁管理</h3>
           <div class="dt-row">
             <input v-model="adminUserQuery" placeholder="按账号或昵称搜索用户" @keyup.enter="loadAdminUsers" />
             <button class="ghost" @click="loadAdminUsers">搜索</button>
           </div>
           <p v-if="!adminData.users.length" class="meta">没有匹配的用户。</p>
-          <div v-for="u in adminData.users" :key="'au-' + u.id" class="gov-row">
+          <PagedList name="admin-users" label="用户名单" :items="adminData.users" :page-size="50" :page-info="listPageInfo['admin-users']" :request="api" :path="adminUsersPath" :session="token" v-slot="{ pageItems }">
+          <div v-for="u in pageItems" :key="'au-' + u.id" class="gov-row">
             <p><b>{{ u.account }}</b>（{{ u.nickname }}） <span class="badge">信用 {{ u.credit_score ?? '—' }}</span><span v-if="u.is_admin" class="badge">管理员</span><span v-if="u.banned" class="badge badge-full">已封禁</span> <span class="meta">#{{ u.id }}</span></p>
             <button v-if="!u.banned" class="warn" @click="openBanImpact(u)">{{ adminBanTarget === u.id ? '收起封禁表单' : '封禁' }}</button>
             <div v-if="adminBanTarget === u.id" class="ban-impact">
@@ -978,9 +1034,11 @@
               </template>
             </div>
           </div>
+          </PagedList>
           <h4>封禁记录</h4>
           <p v-if="!adminData.bans.length" class="meta">暂无封禁记录。</p>
-          <div v-for="b in adminData.bans" :key="'ab-' + b.user_id + '-' + b.banned_at" class="gov-row">
+          <PagedList name="admin-bans" label="封禁记录" :items="adminData.bans" :page-size="50" :page-info="listPageInfo['admin-bans']" :request="api" path="/admin/bans" :session="token" :map-items="rows => rows.map(b => ({ ...b, _reason: '' }))" v-slot="{ pageItems }">
+          <div v-for="b in pageItems" :key="'ab-' + b.user_id + '-' + b.banned_at" class="gov-row">
             <p><b>{{ b.account }}</b>（{{ b.nickname }}） <span v-if="b.expired" class="badge">已过期</span><span v-if="b.lifted_at" class="badge">已解封</span><span v-else class="badge badge-full">生效中</span></p>
             <p class="meta">原因：{{ b.reason }}　起：<span class="nowrap">{{ fmtWeek(b.banned_at) }}</span>　止：<span class="nowrap">{{ fmtWeek(b.expires_at) }}</span></p>
             <p v-if="b.review_deadline_at" class="meta">复核截止：<span class="nowrap">{{ fmtWeek(b.review_deadline_at) }}</span><span v-if="b.overdue" class="badge badge-full">已逾期</span></p>
@@ -990,12 +1048,14 @@
             </template>
             <p v-else class="meta">已于 <span class="nowrap">{{ fmtWeek(b.lifted_at) }}</span> 解封</p>
           </div>
+          </PagedList>
         </div>
 
-        <div class="card">
+        <div id="admin-activities-section" class="card admin-section-anchor" tabindex="-1">
           <h3>活动治理</h3>
           <p v-if="!adminData.activities.length" class="meta">暂无活动。</p>
-          <div v-for="a in adminData.activities" :key="'ag-' + a.id" class="gov-row">
+          <PagedList name="admin-activities" label="活动治理" :items="adminData.activities" :page-size="50" :page-info="listPageInfo['admin-activities']" :request="api" path="/admin/activities" :session="token" :map-items="rows => rows.map(a => ({ ...a, _reason: '' }))" v-slot="{ pageItems }">
+          <div v-for="a in pageItems" :key="'ag-' + a.id" class="gov-row">
             <p><b>{{ a.title }}</b> <span class="activity-no">#{{ a.id }}</span> <span class="badge">{{ a.status }}</span><span v-if="a.delisted" class="badge badge-full">已下架</span></p>
             <p class="meta"><span class="nowrap">{{ fmtWeek(a.start_time) }}</span>　组织者：{{ a.organizer_name || '—' }}</p>
             <input v-model="a._reason" maxlength="500" :placeholder="a.delisted ? '恢复展示原因' : '下架原因'" />
@@ -1003,7 +1063,7 @@
             <button v-else class="ghost" :disabled="adminBusyKey === 'act-' + a.id" @click="relistActivity(a)">恢复展示</button>
             <button class="ghost" @click="toggleAdminAttendance(a)">{{ adminAttOpenId === a.id ? '收起出勤' : '出勤' }}</button>
             <!-- DG-ADM-01（2026-11-20）：出勤名单只读展示；组织者本人一行由管理员核对（SDD §6.9）。 -->
-            <div v-if="adminAttOpenId === a.id" class="attendance-box">
+            <div v-if="adminAttOpenId === a.id" class="attendance-box paged-list" data-list="admin-attendance">
               <p v-if="adminAttLoading" class="meta">出勤名单加载中…</p>
               <p v-else-if="adminAttError" class="meta">{{ adminAttError }}</p>
               <template v-else>
@@ -1027,33 +1087,39 @@
                   </div>
                   <p v-if="isAdminOrganizerRow(a, r) && r.finalized_at" class="meta">组织者出勤已定版，更正请走申诉复核</p>
                 </template>
-                <p v-if="adminAttRows.length && !adminAttRows.some(r => isAdminOrganizerRow(a, r))" class="meta">名单中未找到组织者本人的出勤记录。</p>
+                <p v-if="adminAttRows.length && !adminAttRows.some(r => isAdminOrganizerRow(a, r))" class="meta">本页未显示组织者本人的出勤记录，可切换页码查找。</p>
                 <p class="hint">非组织者成员的出勤更正由组织者核对或申诉复核处理，此处只核对组织者本人。</p>
               </template>
+              <PaginationControls v-if="listPageInfo['admin-attendance'] && listPageInfo['admin-attendance'].total > listPageInfo['admin-attendance'].pageSize" label="管理员出勤名单" :page="listPageInfo['admin-attendance'].page" :pages="Math.ceil(listPageInfo['admin-attendance'].total / listPageInfo['admin-attendance'].pageSize)" :busy="adminAttLoading" @page="page => loadAdminAttendance(adminAttOpenId, adminAttSeq, page)" />
             </div>
           </div>
+          </PagedList>
         </div>
 
-        <div class="card">
+        <div id="admin-admins-section" class="card admin-section-anchor" tabindex="-1">
           <h3>管理员</h3>
           <p v-if="!adminData.admins.length" class="meta">暂无管理员记录。</p>
-          <div v-for="ad in adminData.admins" :key="'adm-' + ad.user_id" class="gov-row">
+          <PagedList name="admin-admins" label="管理员名单" :items="adminData.admins" v-slot="{ pageItems }">
+          <div v-for="ad in pageItems" :key="'adm-' + ad.user_id" class="gov-row">
             <p><b>{{ ad.account }}</b>（{{ ad.nickname }}） <span class="badge">{{ ad.enabled ? '启用' : '已停用' }}</span> <span class="meta">#{{ ad.user_id }}</span></p>
             <button v-if="ad.enabled" class="warn" @click="revokeAdmin(ad)">撤销</button>
           </div>
+          </PagedList>
           <h4>任命管理员</h4>
           <input v-model="adminAppointForm.user_id" placeholder="用户 ID" />
           <input v-model="adminAppointForm.note" maxlength="500" placeholder="备注（可选）" />
           <button class="ghost" @click="appointAdmin">任命</button>
         </div>
 
-        <div class="card">
+        <div id="admin-actions" class="card admin-section-anchor" tabindex="-1">
           <h3>治理审计</h3>
           <p v-if="!adminData.actions.length" class="meta">暂无审计记录。</p>
-          <div v-for="ac in adminData.actions" :key="'act-' + ac.id" class="gov-row">
+          <PagedList name="admin-actions" label="治理审计" :items="adminData.actions" :page-size="50" :page-info="listPageInfo['admin-actions']" :request="api" path="/admin/actions" :session="token" v-slot="{ pageItems }">
+          <div v-for="ac in pageItems" :key="'act-' + ac.id" class="gov-row">
             <p><span class="nowrap">{{ fmtWeek(ac.created_at) }}</span>　<b>{{ adminActionText(ac.action) }}</b></p>
             <p class="meta">对象：{{ ac.target_type || '—' }} #{{ ac.target_id ?? '—' }}<span v-if="ac.reason">　理由：{{ ac.reason }}</span></p>
           </div>
+          </PagedList>
         </div>
       </div>
     </section>
@@ -1108,7 +1174,7 @@
       </fieldset>
       <fieldset class="publish-group">
         <legend>时间、地点与人数</legend>
-      <label>地点 <input id="publish-location" v-model="form.location" :aria-invalid="!!publishErrors.location" :aria-describedby="publishErrors.location ? 'publish-location-error' : undefined" placeholder="如：江安校区体育馆三楼，提前 10 分钟在一楼大厅集合；拼车请写清出发地和目的地，如：春熙路出发 → 江安校区南门" @input="publishErrors.location = ''" /><span id="publish-location-error" v-if="publishErrors.location" class="field-hint warn-hint" role="alert">{{ publishErrors.location }}</span></label><span class="field-hint">必填，最多 100 字；先写校区，再写场馆与楼层、集合点</span><details class="field-examples"><summary>查看例子</summary><p class="field-hint">请先写校区（望江/华西/江安/其他），再写场馆与楼层；如有电梯/坡道请写明，如：江安校区体育馆三楼，有电梯。拼车请写清出发地和目的地，如：市中心春熙路出发 → 江安校区南门。拼单请写取餐点，如：江安校区六舍楼下取餐点。球场等多片场地的请写清场地号与集合点，如：江安校区体育馆三楼 3 号场门口集合。</p></details>
+      <label>地点 <input id="publish-location" v-model="form.location" :aria-invalid="!!publishErrors.location" :aria-describedby="publishErrors.location ? 'publish-location-error' : undefined" placeholder="如：江安校区体育馆三楼，提前 10 分钟在一楼大厅集合；拼车请写清出发地和目的地，如：春熙路出发 → 江安校区南门" @input="publishErrors.location = ''" /><span id="publish-location-error" v-if="publishErrors.location" class="field-hint warn-hint" role="alert">{{ publishErrors.location }}</span></label><span class="field-hint">必填，最多 100 字；先写校区，再写场馆与楼层、集合点</span><details class="field-examples"><summary>查看例子</summary><p class="field-hint">请先写校区（望江/华西/江安/眉山/其他），再写场馆与楼层；如有电梯/坡道请写明，如：江安校区体育馆三楼，有电梯。拼车请写清出发地和目的地，如：市中心春熙路出发 → 江安校区南门。拼单请写取餐点，如：江安校区六舍楼下取餐点。球场等多片场地的请写清场地号与集合点，如：江安校区体育馆三楼 3 号场门口集合。</p></details>
       <label>人数上限 <input id="publish-capacity" v-model.number="form.capacity" :aria-invalid="!!publishErrors.capacity" :aria-describedby="publishErrors.capacity ? 'publish-capacity-error' : undefined" type="number" min="1" max="100" @input="publishErrors.capacity = ''" /><span id="publish-capacity-error" v-if="publishErrors.capacity" class="field-hint warn-hint" role="alert">{{ publishErrors.capacity }}</span><span class="field-hint">范围 1–100 人；请按实际需要改人数，默认 4 人（含组织者自己）</span></label>
       <label class="field-label" for="publish-deadline">报名截止（必填）</label>
       <div class="dt-row"><input id="publish-deadline" v-model="form.deadline" :aria-invalid="!!dtErrors.deadline" :aria-describedby="dtErrors.deadline ? 'publish-deadline-error' : undefined" :placeholder="'如：' + todayStr + ' 21:00'" @blur="onDTBlur('deadline')" @input="onDTInput('deadline')" /><button class="ghost picker-btn" type="button" @click="openPicker('form','deadline')">📅 选择</button></div>
@@ -1176,7 +1242,7 @@
           <button ref="authModalCancelBtn" type="button" class="ghost" @click="closeAuthModal()">{{ authModal.cancelLabel || '取消' }}</button>
           <button ref="authModalConfirmBtn" type="button" class="primary" :disabled="!!authModalInputError" @click="confirmAuthModal()">{{ authModal.confirmLabel || '确认' }}</button>
         </div>
-        <button v-else ref="authModalBtn" type="button" class="primary auth-primary" @click="closeAuthModal()">知道了</button>
+        <button v-else ref="authModalBtn" type="button" class="primary auth-primary" @click="closeAuthModal()">{{ authModal.confirmLabel || '知道了' }}</button>
       </div>
     </div>
     <footer class="app-footer"><span>找个搭子 v{{ APP_VERSION }}</span><template v-if="SHOW_ICP"><span class="foot-sep">·</span><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener">蜀ICP备2026072554号-1</a></template></footer>
@@ -1188,6 +1254,9 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import ActivityEditor from './components/ActivityEditor.vue'
 import OrganizerRoster from './components/OrganizerRoster.vue'
+import PagedList from './components/PagedList.vue'
+import PaginationControls from './components/PaginationControls.vue'
+import SectionNav from './components/SectionNav.vue'
 // 应用版本号：与 backend/pom.xml、frontend/package.json 三处同步维护（规则见仓库根 CHANGELOG.md）。
 const APP_VERSION = '1.1.0'
 // ICP 备案号只在已备案的腾讯云域名/IP 上悬挂；微软云（海外）等其他入口不显示
@@ -1288,6 +1357,12 @@ const authModalCard = ref(null)
 const authModalConfirmBtn = ref(null)
 // 打开浮层前记录触发元素，关闭时（无 focusAfter 的路径）把焦点还回去。
 let authModalTrigger = null
+// 仅登录成功启用自动关闭；替换/关闭浮层与卸载时统一取消。
+let authModalTimer = null
+function clearAuthModalTimer() {
+  if (authModalTimer !== null) clearTimeout(authModalTimer)
+  authModalTimer = null
+}
 const hall = ref([]), detail = ref(null), mine = ref([]), organized = ref([]), notifs = ref([]), unread = ref(0)
 // 任务 6（2026-11-19）：通知总条数（后端 /notifications 的 total），页签与顶部计数统一用它。
 const notifTotal = ref(0)
@@ -1326,6 +1401,24 @@ function emptyAdminData() {
 }
 // 2026-11-15 规格：大厅与通知改为分页加载更多。
 const API_PAGE_SIZE = 20
+// UI pagination metadata only; source arrays and business caches keep their meaning.
+const listPageInfo = ref({}), listEpoch = ref({ hall: 0, my: 0, org: 0, notif: 0, login: 0 })
+const myListPager = ref(null), adminUsersPath = ref('/admin/users?q=')
+const adminSections = [
+  { id: 'admin-overview', label: '总览' }, { id: 'admin-complaints', label: '举报队列' },
+  { id: 'admin-appeals', label: '申诉队列' }, { id: 'admin-recovery', label: '恢复申请' },
+  { id: 'admin-credit-reviews', label: '信用审查' }, { id: 'admin-bans-section', label: '封禁管理' },
+  { id: 'admin-activities-section', label: '活动治理' }, { id: 'admin-admins-section', label: '管理员' },
+  { id: 'admin-actions', label: '治理审计' },
+]
+function rememberListPage(key, response, fallbackSize = 50) {
+  const rows = pagedItems(response)
+  listPageInfo.value[key] = { page: pageOf(response), pageSize: response?.pageSize || response?.size || fallbackSize,
+    total: Number.isInteger(response?.total) ? response.total : rows.length,
+    remote: !Array.isArray(response) && Number.isInteger(response?.total) }
+  return rows
+}
+watch(token, () => { listPageInfo.value = {} })
 const hallPage = ref(0), hallHasMore = ref(false), hallMoreBusy = ref(false)
 // G07：搜索覆盖当前类别全部页；含防抖阶段，不把尚未读取完整误报为零结果。
 const hallMoreError = ref('')
@@ -1340,8 +1433,20 @@ const notifPage = ref(0), notifHasMore = ref(false), notifMoreBusy = ref(false)
 // 通知页筛选（纯前端，只作用于已加载页；未读按组最新一条判定）。
 const notifFilter = ref('all')
 const q = ref(''), category = ref(''), timeSlot = ref('')
-// 任务 2（2026-11-11）：登录页底部的大厅摘要（公开接口，未登录也能看）。
+// 2026-11-22：大厅筛选拆「日期 × 时段」两维；dateFilter 为空 = 不限日期，custom 时用 datePick（YYYY-MM-DD）。
+const dateFilter = ref(''), datePick = ref('')
+// 任务 2（2026-11-11）：登录页侧栏的大厅摘要（公开接口，未登录也能看）。
 const loginHall = ref([])
+// 修复项 5（2026-11-22）：侧栏预览的空态/失败态只影响呈现，不改数据与接口。
+const loginHallError = ref(false)
+const loginPreviewItems = ref(null)
+const loginPreviewEmptyText = computed(() => loginHallError.value
+  ? '大厅活动暂时无法读取，登录后可在大厅查看。'
+  : (listPageInfo.value['login-preview'] ? '大厅暂无活动，登录后可稍后再来看看。' : '正在读取大厅活动…'))
+// 翻页后把侧栏内部列表回到顶部；页面本身不因分页控件而跳动（scroll-on-page=false）。
+function resetLoginPreviewScroll() {
+  if (loginPreviewItems.value) loginPreviewItems.value.scrollTop = 0
+}
 // 任务 9：深色模式开关（localStorage 'theme' 持久化；首次访问跟随系统偏好）。
 const darkMode = ref(localStorage.getItem('theme')
   ? localStorage.getItem('theme') === 'dark'
@@ -1439,11 +1544,17 @@ let tickTimer = null
 let msgSeq = 0
 function showMsg(text, ms = 5000) {
   const id = ++msgSeq
+  // 只替换直接登录的成功呈现；注册复用 login() 时仍保留原注册成功横幅。
+  if (text === '登录成功' && view.value !== 'register') {
+    msg.value = ''
+    showAuthModal('提示', text, null, { confirmLabel: '确定', autoCloseMs: 3000 })
+    return
+  }
   msg.value = text
   // 只有当前 msg 仍是本条文案时才清空：避免旧定时器误删期间直接赋值设置的报错。
   if (ms) setTimeout(() => { if (msgSeq === id && msg.value === text) msg.value = '' }, ms)
 }
-// 认证成功只用非锁屏横幅；退出时也只清这两类已过期的成功提示。
+// 认证成功文案不转为失败浮层；退出时清掉已过期的成功横幅。
 function isAuthSuccessMsg(text) {
   return text === '登录成功' || text === '注册成功，已自动登录'
 }
@@ -2121,25 +2232,50 @@ function cardButtonText(a) {
   if (a.my_status === 'INVITED') return '待确认 · 查看详情'
   return a.my_status === 'FORMAL' ? '已报名 · 查看详情' : '查看详情'
 }
-// 任务 5：校区派生（地点文本含校区词即命中；三词皆无归「其他」；
+// 任务 5：校区派生（地点文本含校区词即命中；四词皆无归「其他」；
 // 地点含多个校区词时，筛任一命中词都列出）。
 function campusOf(location) {
   const loc = location || ''
   if (loc.includes('望江')) return '望江'
   if (loc.includes('华西')) return '华西'
   if (loc.includes('江安')) return '江安'
+  if (loc.includes('眉山')) return '眉山'
   return '其他'
 }
 // 任务 5：登录页种子说明改实时数据（大厅已加载时取现况）。
 // 任务 13：区分「大厅确实无活动」与「当前筛选下无活动」。
 // 任务 15：数字与列表一致——列出筛选后的全部活动，不再只取前 3 个。
+// 2026-11-22：日期与时段两维都进空态判断，提示里按当前生效的维度组合说明。
+const dateFilterText = computed(() => {
+  if (dateFilter.value === '今天') return '今天'
+  if (dateFilter.value === '明天') return '明天'
+  if (dateFilter.value === '周末') return '周末'
+  if (dateFilter.value === 'custom') return datePick.value || '指定日期'
+  return ''
+})
 const emptyHint = computed(() => {
   if (q.value) return `没有找到含「${q.value}」的活动，换个关键词试试`
-  if (campus.value) return `「${campus.value}」校区暂无活动，换个校区试试`
-  if (timeSlot.value) return `「${timeSlot.value}」时段暂无活动，换个时段试试`
-  if (category.value) return `「${category.value}」分类下暂无活动`
+  if (dateFilter.value === 'custom' && !datePick.value) return '请选择要查看的日期'
+  const parts = []
+  if (dateFilterText.value) parts.push(dateFilterText.value)
+  if (timeSlot.value) parts.push(`「${timeSlot.value}」时段`)
+  if (campus.value) parts.push(`「${campus.value}」校区`)
+  if (category.value) parts.push(`「${category.value}」分类`)
+  if (parts.length) return `当前筛选（${parts.join('、')}）下暂无活动，换个条件试试`
   return '暂无活动，快来发布第一个吧'
 })
+// 2026-11-22：凌晨档的建议入口随日期维度改写；周末/其他指定日期没有「今晚」语义时不显示。
+const nightHint = computed(() => {
+  if (timeSlot.value !== '凌晨' || q.value.trim()) return ''
+  if (!dateFilter.value || dateFilter.value === '今天') return '看看今晚 21–24 点的活动'
+  if (dateFilter.value === '明天') return '看看明晚 21–24 点的活动'
+  if (dateFilter.value === 'custom' && datePick.value === shanghaiTodayStr()) return '看看今晚 21–24 点的活动'
+  return ''
+})
+// 2026-11-22：切到「指定日期」时预填东八区今天，避免空日期把列表无故清空；用户可再改。
+function onDateFilterChange(e) {
+  if (e.target.value === 'custom' && !datePick.value) datePick.value = shanghaiTodayStr()
+}
 // 任务 13（2026-11-10）：搜索空结果的「去发活动」入口，标题预填搜索词。
 function goPublishWithQuery() {
   form.value.title = q.value.trim()
@@ -2150,6 +2286,8 @@ function clearSearch() {
   q.value = ''
   category.value = ''
   timeSlot.value = ''
+  dateFilter.value = ''
+  datePick.value = ''
   campus.value = ''
   onlyHasSeats.value = false
   loadHall()
@@ -2202,17 +2340,25 @@ const filteredHall = computed(() => {
       ? campusOf(a.location) === '其他'
       : (a.location || '').includes(campus.value))
   }
+  // 2026-11-22：日期维度与时段维度 AND 组合；任一日期档都排除已结束活动。
+  // 今天/周末保留原「选档排除已结束」语义；明天与指定日期同口径，只按开始日期（墙钟前 10 位）匹配。
+  if (dateFilter.value) {
+    list = list.filter(a => {
+      if (activityEnded(a)) return false
+      if (dateFilter.value === '今天') return startDateStr(a) === shanghaiTodayStr()
+      if (dateFilter.value === '明天') return startDateStr(a) === tomorrowStr.value
+      if (dateFilter.value === '周末') {
+        const w = startWeekday(a)
+        return w === 0 || w === 6
+      }
+      if (dateFilter.value === 'custom') return !!datePick.value && startDateStr(a) === datePick.value
+      return true
+    })
+  }
   if (timeSlot.value) {
     list = list.filter(a => {
       // 任务 6（2026-11-20）：任一时段档都排除已结束活动；默认列表不走这里，排序不动。
       if (activityEnded(a)) return false
-      // 任务 11（2026-11-20）：「今天」档只留今天开始的活动。
-      if (timeSlot.value === '今天') return startDateStr(a) === shanghaiTodayStr()
-      // 任务 14（2026-11-19）：「周末」档按开始日期是周六/周日匹配；其余仍按开始小时归属。
-      if (timeSlot.value === '周末') {
-        const w = startWeekday(a)
-        return w === 0 || w === 6
-      }
       const h = startHour(a)
       return h !== null && slotOf(h) === timeSlot.value
     })
@@ -2222,7 +2368,7 @@ const filteredHall = computed(() => {
 })
 // 任务 4（2026-11-21）：默认大厅把已结束活动收进一行原生 details 折叠；
 // 任一筛选/搜索生效时保持原行为（已结束项按原规则参与筛选，不折叠）。
-const hallHasFilters = computed(() => !!q.value.trim() || !!campus.value || !!timeSlot.value || !!category.value || onlyHasSeats.value)
+const hallHasFilters = computed(() => !!q.value.trim() || !!campus.value || !!dateFilter.value || !!timeSlot.value || !!category.value || onlyHasSeats.value)
 const hallActiveCards = computed(() => hallHasFilters.value ? filteredHall.value : filteredHall.value.filter(a => !activityEnded(a)))
 const hallEndedCards = computed(() => hallHasFilters.value ? [] : filteredHall.value.filter(activityEnded))
 // 任务 10：有搜索词且当前 0 结果（不含加载中/加载失败/补拉中）时，隐藏大厅横幅与空态封面。
@@ -2693,20 +2839,30 @@ function goAuth(target) {
     go('hall')
   }
 }
-// ===== 2026-11-17：登录/注册反馈居中模态（仅 auth 视图使用） =====
+// ===== 登录/注册反馈居中模态；只有直接登录成功使用 3 秒自动关闭变体 =====
 function isAuthViewNow() { return !user.value && view.value !== 'recovery' }
-function showAuthModal(title, text, focusAfter = null) {
+function showAuthModal(title, text, focusAfter = null, { confirmLabel = '', autoCloseMs = 0 } = {}) {
   if (!text) return
+  clearAuthModalTimer()
   authModalTrigger = (document.activeElement instanceof HTMLElement) ? document.activeElement : null
-  authModal.value = { visible: true, title: title || '提示', text: String(text), focusAfter, confirmLabel: '', cancelLabel: '', onConfirm: null, onClose: null, confirmed: false }
-  document.body.style.overflow = 'hidden'
+  authModal.value = { visible: true, title: title || '提示', text: String(text), focusAfter, confirmLabel, cancelLabel: '', onConfirm: null, onClose: null, confirmed: false }
+  // 短暂的成功反馈不切换滚动条，避免主界面横向位移；其余浮层维持原锁滚动行为。
+  if (!autoCloseMs) document.body.style.overflow = 'hidden'
   nextTick(() => { if (authModalBtn.value) authModalBtn.value.focus() })
+  if (autoCloseMs) {
+    const modal = authModal.value
+    authModalTimer = setTimeout(() => {
+      authModalTimer = null
+      if (authModal.value === modal) closeAuthModal()
+    }, autoCloseMs)
+  }
 }
 // 2026-11-17：确认框变体（双按钮；焦点默认落在「取消」上，Esc / 遮罩关闭均视为取消）。
 // 2026-11-20 任务 1：showConfirmModal 增加可选 onClose——关闭（含 Esc / 遮罩 / 取消）
 // 时回调，用于清除报名按钮的即时加载态；其余调用点不传，行为不变。
 function showConfirmModal(title, text, { confirmLabel = '确认', cancelLabel = '取消', onConfirm = null, onClose = null, input = null, returnFocus = null } = {}) {
   if (!text) return
+  clearAuthModalTimer()
   authModalTrigger = returnFocus instanceof HTMLElement ? returnFocus : (document.activeElement instanceof HTMLElement ? document.activeElement : null)
   authModal.value = { visible: true, title: title || '请确认', text: String(text), focusAfter: null, confirmLabel, cancelLabel, onConfirm, onClose, input, confirmed: false }
   document.body.style.overflow = 'hidden'
@@ -2732,6 +2888,7 @@ function confirmAuthModal() {
   if (typeof fn === 'function') fn(inputValue)
 }
 function closeAuthModal() {
+  clearAuthModalTimer()
   if (!authModal.value.visible) return
   const f = authModal.value.focusAfter
   const onClose = authModal.value.onClose
@@ -2825,7 +2982,7 @@ async function login() {
     // 任务 15（2026-11-13）：切到大厅并渲染完成后回到页顶，注册成功横幅才在视口内。
     await nextTick()
     window.scrollTo(0, 0)
-    // 任务 18：登录成功横幅 5 秒后自动消失（另有 × 可随时关闭）；其他提示条不受影响。
+    // 仅登录成功反馈由 showMsg 呈现为 3 秒居中浮层；读取与跳转流程不变。
     loadHall(); loadNotif()
     if (view.value === 'my') { loadMy(); loadOrganized(); loadCredit(); loadMyGovernance() }
   } catch (e) {
@@ -3025,6 +3182,7 @@ async function userMenuRun(fn) {
   try { await fn() } finally { userMenuOpen.value = false }
 }
 function logout() {
+  if (authModalTimer !== null) closeAuthModal()
   if (isAuthSuccessMsg(msg.value)) msg.value = ''
   token.value = ''; localStorage.removeItem('token'); user.value = null; clearAccountState(); view.value = 'hall'
   // 任务 9：退出时清空密码框。
@@ -3170,6 +3328,7 @@ function currentHallRead(seq, cat, session) {
   return seq === hallReadSeq && cat === category.value && session === token.value
 }
 async function loadHall() {
+  listEpoch.value.hall++
   const seq = ++hallReadSeq, cat = category.value, session = token.value
   hallLoading.value = true; loadError.value = ''; hallMoreError.value = ''
   hallPage.value = 0; hallHasMore.value = false; hallMoreBusy.value = false
@@ -3179,7 +3338,7 @@ async function loadHall() {
     if (cat) params.set('category', cat)
     const j = await api('/activities?' + params.toString())
     if (!currentHallRead(seq, cat, session)) return
-    hall.value = hallOrder(pagedItems(j))
+    hall.value = hallOrder(rememberListPage('hall', j, API_PAGE_SIZE))
     hallPage.value = pageOf(j, 1)
     hallHasMore.value = pagedHasMore(j, hall.value.length)
   } catch (e) {
@@ -3205,7 +3364,7 @@ async function loadMoreHall() {
     const j = await api('/activities?' + params.toString())
     if (!currentHallRead(seq, cat, session)) return false
     if (pageOf(j, next) !== next) throw new Error('分页响应未前进，请重试')
-    const items = pagedItems(j)
+    const items = rememberListPage('hall', j, API_PAGE_SIZE)
     const seen = new Set(hall.value.map(a => String(a.id)))
     const added = items.filter(a => { const id = String(a.id); if (seen.has(id)) return false; seen.add(id); return true })
     const more = pagedHasMore(j, hall.value.length + added.length)
@@ -3245,12 +3404,15 @@ watch([q, view], () => {
 // 任务 2（2026-11-11）：登录页的大厅摘要。走公开 GET /activities（无需 token），
 // 过滤规则与大厅视图一致（默认不列已取消活动），只存列表供登录页显示数量与名称。
 async function loadLoginHall() {
+  listEpoch.value.login++
+  loginHallError.value = false
   try {
-    // 任务 2（2026-11-15）：与大厅同序——已结束排到最后，其余保持 API 原顺序。
-    const p = pageQuerySize(100)
+    // 修复项 5（2026-11-22）：侧栏空间有限，首批请求页大小与侧栏每页 10 条对齐；
+    // 沿用站内分类名单口径，不改接口契约与服务端分页。
+    const p = pageQuerySize(10)
     const j = await api('/activities?' + p.toString())
-    loginHall.value = hallOrder(pagedItems(j).filter(a => a.status !== 'CANCELLED'))
-  } catch (_) { loginHall.value = [] }
+    loginHall.value = hallOrder(rememberListPage('login-preview', j, 10).filter(a => a.status !== 'CANCELLED'))
+  } catch (_) { loginHall.value = []; loginHallError.value = true }
 }
 async function openDetail(id) {
   navigationSeq++
@@ -3747,6 +3909,7 @@ function mergePage(current, items) {
   return [...new Map(current.concat(items).map(item => [String(item.id), item])).values()]
 }
 async function loadMy(append = false) {
+  if (!append) listEpoch.value.my++
   if (append && (myMoreBusy.value || !myHasMore.value)) return false
   const seq = ++myReadSeq, sessionToken = token.value
   myMoreBusy.value = true
@@ -3754,7 +3917,7 @@ async function loadMy(append = false) {
     const p = pageQuerySize(50)
     if (append) p.set('page', String(myPage.value + 1))
     const res = await api('/my?' + p.toString())
-    const items = pagedItems(res)
+    const items = rememberListPage('my', res)
     await hydrateMyItems(items)
     if (seq !== myReadSeq || token.value !== sessionToken) return false
     mine.value = mergePage(append ? mine.value : [], items)
@@ -3773,6 +3936,7 @@ async function loadMy(append = false) {
 }
 function loadMoreMy() { return loadMy(true) }
 async function loadOrganized(append = false) {
+  if (!append) listEpoch.value.org++
   if (append && (orgMoreBusy.value || !orgHasMore.value)) return false
   const seq = ++orgReadSeq, sessionToken = token.value
   orgMoreBusy.value = true
@@ -3780,7 +3944,7 @@ async function loadOrganized(append = false) {
     const p = pageQuerySize(50)
     if (append) p.set('page', String(orgPage.value + 1))
     const res = await api('/my/organized?' + p.toString())
-    const items = pagedItems(res)
+    const items = rememberListPage('org', res)
     await fillEndTimes(items, 'id')
     if (seq !== orgReadSeq || token.value !== sessionToken) return false
     organized.value = mergePage(append ? organized.value : [], items)
@@ -3802,7 +3966,7 @@ async function loadCredit() {
   try {
     const j = await api('/me/credit?page=1&pageSize=50')
     credit.value = { score: j?.score ?? 100 }
-    creditEntries.value = pagedItems(j?.entries)
+    creditEntries.value = rememberListPage('credit', j?.entries)
   } catch (_) {
     credit.value = { score: 100 }
     creditEntries.value = []
@@ -3810,8 +3974,8 @@ async function loadCredit() {
 }
 // ===== 阶段四 CEM-09（2026-11-15）：我的申诉 / 举报 =====
 async function loadMyGovernance() {
-  try { myAppeals.value = pagedItems(await api('/appeals/mine?page=1&pageSize=50')) } catch (_) { myAppeals.value = [] }
-  try { myComplaints.value = pagedItems(await api('/complaints/mine?page=1&pageSize=50')) } catch (_) { myComplaints.value = [] }
+  try { myAppeals.value = rememberListPage('my-appeals', await api('/appeals/mine?page=1&pageSize=50')) } catch (_) { myAppeals.value = [] }
+  try { myComplaints.value = rememberListPage('my-complaints', await api('/complaints/mine?page=1&pageSize=50')) } catch (_) { myComplaints.value = [] }
 }
 // 详情页举报：活动版传 activity_id，组织者版传 subject_user_id。
 async function submitComplaint() {
@@ -3952,37 +4116,38 @@ async function loadAdmin() {
   adminLoading.value = true
   try { adminData.value.overview = await api('/admin/overview') } catch (_) { adminData.value.overview = null }
   try {
-    adminData.value.complaints = pagedItems(await api('/admin/complaints?state=PENDING&page=1&pageSize=50'))
+    adminData.value.complaints = rememberListPage('admin-complaints', await api('/admin/complaints?state=PENDING&page=1&pageSize=50'))
       .map(c => ({ ...c, _outcome: 'RESOLVED', _result: '' }))
   } catch (_) { adminData.value.complaints = [] }
   try {
-    adminData.value.appeals = pagedItems(await api('/admin/appeals?state=PENDING&page=1&pageSize=50'))
+    adminData.value.appeals = rememberListPage('admin-appeals', await api('/admin/appeals?state=PENDING&page=1&pageSize=50'))
       .map(a => ({ ...a, _outcome: 'UPHOLD', _new_result: 'PRESENT', _result: '' }))
   } catch (_) { adminData.value.appeals = [] }
   try {
-    adminData.value.recovery = pagedItems(await api('/admin/recovery?state=PENDING&page=1&pageSize=50'))
+    adminData.value.recovery = rememberListPage('admin-recovery', await api('/admin/recovery?state=PENDING&page=1&pageSize=50'))
       .map(r => ({ ...r, _note: '' }))
   } catch (_) { adminData.value.recovery = [] }
   try {
-    adminData.value.creditReviews = pagedItems(await api('/admin/credit-reviews?state=PENDING&page=1&pageSize=50'))
+    adminData.value.creditReviews = rememberListPage('admin-credit-reviews', await api('/admin/credit-reviews?state=PENDING&page=1&pageSize=50'))
   } catch (_) { adminData.value.creditReviews = [] }
   await loadAdminUsers()
   try {
-    adminData.value.bans = pagedItems(await api('/admin/bans?page=1&pageSize=50'))
+    adminData.value.bans = rememberListPage('admin-bans', await api('/admin/bans?page=1&pageSize=50'))
       .map(b => ({ ...b, _reason: '' }))
   } catch (_) { adminData.value.bans = [] }
   try {
-    adminData.value.activities = pagedItems(await api('/admin/activities?page=1&pageSize=50'))
+    adminData.value.activities = rememberListPage('admin-activities', await api('/admin/activities?page=1&pageSize=50'))
       .map(a => ({ ...a, _reason: '' }))
   } catch (_) { adminData.value.activities = [] }
   try { adminData.value.admins = pagedItems(await api('/admin/admins')) } catch (_) { adminData.value.admins = [] }
-  try { adminData.value.actions = pagedItems(await api('/admin/actions?page=1&pageSize=50')) } catch (_) { adminData.value.actions = [] }
+  try { adminData.value.actions = rememberListPage('admin-actions', await api('/admin/actions?page=1&pageSize=50')) } catch (_) { adminData.value.actions = [] }
   adminLoading.value = false
 }
 async function loadAdminUsers() {
   try {
     const q = adminUserQuery.value.trim()
-    adminData.value.users = pagedItems(await api('/admin/users?q=' + encodeURIComponent(q) + '&page=1&pageSize=50'))
+    adminUsersPath.value = '/admin/users?q=' + encodeURIComponent(q)
+    adminData.value.users = rememberListPage('admin-users', await api(adminUsersPath.value + '&page=1&pageSize=50'))
   } catch (_) { adminData.value.users = [] }
 }
 const adminExtKey = ref(null)
@@ -4145,15 +4310,14 @@ function adminAttCheckinAt(r) {
 }
 // 出勤名单加载只被 toggleAdminAttendance 与提交成功后的刷新调用；
 // seq 与当前展开的活动同时校验，快速切换/收起时的迟到响应一律丢弃。
-async function loadAdminAttendance(id, seq) {
+async function loadAdminAttendance(id, seq, page = 1) {
   if (seq !== adminAttSeq || adminAttOpenId.value !== id) return
-  adminAttRows.value = []
   adminAttError.value = ''
   adminAttLoading.value = true
   try {
-    const res = await api('/admin/activities/' + id + '/attendance?page=1&pageSize=100')
+    const res = await api('/admin/activities/' + id + '/attendance?page=' + page + '&pageSize=100')
     if (seq !== adminAttSeq || adminAttOpenId.value !== id) return
-    const items = pagedItems(res)
+    const items = rememberListPage('admin-attendance', res)
     adminAttRows.value = (Array.isArray(items) ? items : [])
       .map(r => ({ ...r, _result: r.result || 'UNVERIFIED', _evidence: '' }))
   } catch (e) {
@@ -4224,11 +4388,12 @@ async function revokeAdmin(ad) {
   } catch (e) { showMsg(friendlyErr(e)) }
 }
 async function loadNotif() {
+  listEpoch.value.notif++
   notifPage.value = 0
   try {
     const p = pageQuery()
     const j = await api('/notifications?' + p.toString())
-    notifs.value = pagedItems(j).map(normalizeNotif)
+    notifs.value = rememberListPage('notifications', j, API_PAGE_SIZE).map(normalizeNotif)
     notifTotal.value = (j && typeof j.total === 'number') ? j.total : notifs.value.length
     notifPage.value = pageOf(j, 1)
     const u = j && (j.unread ?? j.unread_count)
@@ -4244,7 +4409,7 @@ async function loadMoreNotif() {
   try {
     const next = notifPage.value + 1
     const j = await api('/notifications?' + pageQuery(next).toString())
-    const items = pagedItems(j).map(normalizeNotif)
+    const items = rememberListPage('notifications', j, API_PAGE_SIZE).map(normalizeNotif)
     const seen = new Set(notifs.value.map(n => n.id))
     notifs.value = notifs.value.concat(items.filter(n => !seen.has(n.id)))
     notifPage.value = next
@@ -4288,6 +4453,8 @@ async function viewWaitingFromNotif(n) {
     notifInviteMissing.value = { activityId: n.activity_id, error: true, notification: n }
   } else if (target && (n.type !== '邀请' || notifInvitationActive(n))) {
     highlightPartId.value = target.id
+    await nextTick()
+    await myListPager.value?.reveal(p => String(p.id) === String(target.id))
     await nextTick()
     const el = document.querySelector('[data-part-id="' + target.id + '"]')
     if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
@@ -4571,7 +4738,7 @@ function go(v, { load = true } = {}) {
   if (v === 'recovery') syncRecoveryQuery()
   if (v === 'hall') {
     // 任务 13（2026-11-14）：返回大厅时重置筛选项，避免从详情页回来仍停在旧筛选上。
-    q.value = ''; category.value = ''; timeSlot.value = ''; campus.value = ''
+    q.value = ''; category.value = ''; timeSlot.value = ''; dateFilter.value = ''; datePick.value = ''; campus.value = ''
     loadHall()
   }
 }
@@ -4598,7 +4765,7 @@ watch(menuOpen, (open) => {
   }
 })
 // 2026-11-17：登录/注册页原本走顶部提示条的结果型反馈，统一改走居中浮层。
-// 成功消息仅走横幅，不能因退出时 user 变空而被转为过期浮层。
+// 成功消息已有专用呈现，不能因退出时 user 变空而被转为过期失败浮层。
 watch([msg, view, user], () => {
   if (!msg.value) return
   if (isAuthSuccessMsg(msg.value)) return
@@ -4679,6 +4846,7 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  clearAuthModalTimer()
   if (tickTimer) clearInterval(tickTimer)
   if (drawerMq) drawerMq.removeEventListener('change', onDrawerBreakpointChange)
   document.removeEventListener('keydown', onDocKeydown)
