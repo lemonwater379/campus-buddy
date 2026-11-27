@@ -149,6 +149,11 @@ public class SchemaReadinessChecker implements ApplicationRunner {
         }
 
         checkNullable(schema, "notification", "sender_id", "YES", notificationTypes, problems);
+        String reliability = "ops/build-out-20261125/migrations/002-outbox-reliability-"
+                + (dialect == Dialect.POSTGRES ? "pg" : "mysql") + ".sql";
+        for (String name : List.of("next_retry_at", "available_at", "decision_id", "attendance_revision_id"))
+            checkNullable(schema, "notification", name, "YES", reliability, problems);
+        checkNullable(schema, "notification", "retry_count", "NO", reliability, problems);
         checkNullable(schema, "activity", "cover_url", "YES", cover, problems);
     }
 

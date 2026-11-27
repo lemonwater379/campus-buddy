@@ -23,13 +23,15 @@ public class SweepService {
     private final AttendanceService attendance;
     /** 阶段三 CEM-10：信用结算、事实更正重算与缺席审查扫描。 */
     private final CreditService credit;
+    private final OutboxPublisher outbox;
 
     public SweepService(JdbcTemplate jdbc, BuddyService buddy, AttendanceService attendance,
-                        CreditService credit) {
+                        CreditService credit, OutboxPublisher outbox) {
         this.jdbc = jdbc;
         this.buddy = buddy;
         this.attendance = attendance;
         this.credit = credit;
+        this.outbox = outbox;
     }
 
     @Scheduled(fixedDelayString = "${app.sweep-seconds:10}000")
@@ -148,24 +150,10 @@ public class SweepService {
      *  到期后翻为 PUBLISHED；高频短间隔执行，让通知列表 ≤1 秒内可见。失败下轮重试。 */
     @Scheduled(fixedDelay = 500)
     public void publishOutbox() {
-        LocalDateTime now = LocalDateTime.now();
-        Timestamp cutoff = Timestamp.valueOf(now);
-        Long duePendingCount = null;
         try {
-            duePendingCount = jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM notification WHERE status='PENDING' AND publish_at <= ?",
-                    Long.class, cutoff);
-        } catch (Exception ignored) {
-            // COUNT 仅用于失败诊断；取不到时仍照常发布。
-        }
-        try {
-            jdbc.update("UPDATE notification SET status='PUBLISHED' " +
-                            "WHERE status='PENDING' AND publish_at <= ?",
-                    cutoff);
+            outbox.publish();
         } catch (Exception e) {
-            log.warn("publishOutbox failed, failedBatches=1, duePendingCount={}, oldestPendingAgeMinutes={}",
-                    duePendingCount == null ? "unknown" : duePendingCount.toString(),
-                    oldestPendingAgeMinutes(now));
+            log.warn("publishOutbox unavailable, exception={}", e.getClass().getSimpleName());
         }
     }
 

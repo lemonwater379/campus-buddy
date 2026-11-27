@@ -900,13 +900,13 @@ public class BuddyService {
                 "WHERE participation_id=? AND status='PENDING'", ts(now), participationId);
     }
 
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = org.springframework.transaction.annotation.Propagation.NESTED)
     public Map<String, Object> cancelActivity(long activityId, long userId) {
         return cancelActivity(activityId, userId, null, null);
     }
 
     /** 取消前在锁内锁定并保存参与快照；通知和流水与状态改动同一事务。 */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = org.springframework.transaction.annotation.Propagation.NESTED)
     public Map<String, Object> cancelActivity(long activityId, long userId, String reason, Boolean confirmed) {
         var act = jdbc.queryForMap("SELECT * FROM activity WHERE id=? FOR UPDATE", activityId);
         if (!Objects.equals(((Number) act.get("organizer_id")).longValue(), userId))
@@ -1379,6 +1379,9 @@ public class BuddyService {
         var act = jdbc.queryForMap("SELECT a.*, u.nickname AS organizer_name FROM activity a " +
                 "JOIN app_user u ON u.id=a.organizer_id WHERE a.id=?", activityId);
         Map<String, Object> out = new LinkedHashMap<>(act);
+        // 2026-11-23（409 修复）：详情补与发布/编辑同口径的全精度活动版本令牌，供前端原样回传
+        // expectedVersion。updated_at 的 JSON 渲染保持既有契约不变（PG 毫秒+偏移 / MySQL 秒）。
+        out.put("activity_version", versionOf(act.get("updated_at")));
         if (userId == null) {
             out.putAll(publicCounts(activityId));
             return out;
@@ -1528,6 +1531,8 @@ public class BuddyService {
         notify(targetUserId, activityId, null, "变更",
                 "组织者将你移出活动「" + act.get("title") + "」：" + reason,
                 "notify:remove:" + pid + ":" + now);
+        jdbc.update("UPDATE notification SET decision_id=? WHERE user_id=? AND event_key=?",
+                removalDecisionId, targetUserId, "notify:remove:" + pid + ":" + now);
         if (st.equals("FORMAL") || st.equals("INVITED")) promote(activityId, now);
         return activityDetail(activityId, organizerId);
     }
@@ -1560,19 +1565,28 @@ public class BuddyService {
     }
 
     /** 阶段一 A6 / outbox：通知列表只返回已发布的通知（全量，controller 分页）。 */
-    public List<Map<String, Object>> listNotifications(long userId) {
-        return listNotifications(userId, false);
-    }
-
-    public List<Map<String, Object>> listNotifications(long userId, boolean unreadOnly) {
+    public Map<String, Object> listNotifications(long userId, int page, int pageSize, boolean unreadOnly) {
         // G19（2026-11-21）：同时返回本条通知所关联邀请自身的状态（无 invitation_id 时为 null），
         // 前端据此按本条邀请判状态，不再误用该活动「最近一条」邀请的状态。
-        return jdbc.queryForList(
+        String filter = unreadOnly ? "AND n.read_at IS NULL " : "";
+        long offset = (long) (page - 1) * pageSize;
+        long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notification n " +
+                        "WHERE n.user_id=? AND n.status='PUBLISHED' " + filter,
+                Long.class, userId);
+        List<Map<String, Object>> items = offset >= total ? List.of() : jdbc.queryForList(
                 "SELECT n.*, i.expires_at AS expires_at, i.status AS invitation_status FROM notification n " +
                         "LEFT JOIN invitation i ON i.id=n.invitation_id " +
-                        "WHERE n.user_id=? AND n.status='PUBLISHED' " +
-                        (unreadOnly ? "AND n.read_at IS NULL " : "") +
-                        "ORDER BY n.created_at DESC, n.id DESC", userId);
+                        "WHERE n.user_id=? AND n.status='PUBLISHED' " + filter +
+                        "ORDER BY n.created_at DESC, n.id DESC LIMIT ? OFFSET ?",
+                userId, pageSize, offset);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("page", page);
+        result.put("pageSize", pageSize);
+        result.put("size", pageSize);
+        result.put("total", total);
+        return result;
     }
 
     public String latestInvitationStatus(long userId, long activityId) {

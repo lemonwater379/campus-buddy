@@ -210,7 +210,8 @@ public class EvidenceService {
 
     private boolean isEnabledAdmin(long userId) {
         Integer n = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM administrator WHERE user_id=? AND enabled=1",
+                "SELECT COUNT(*) FROM administrator a WHERE a.user_id=? AND a.enabled=1 " +
+                        "AND NOT EXISTS (SELECT 1 FROM user_ban b WHERE b.user_id=a.user_id AND b.lifted_at IS NULL)",
                 Integer.class, userId);
         return n != null && n > 0;
     }

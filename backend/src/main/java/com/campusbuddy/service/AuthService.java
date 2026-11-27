@@ -22,9 +22,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /** DG-BE-02：密码散列（PBKDF2，禁止明文）+ 持久化会话（仅存令牌哈希）。 */
 @Service
 public class AuthService {
-    /** A2a 序号1：同账号连续密码失败 5 次锁定 10 分钟（账号不存在不计）。 */
-    private static final int MAX_LOGIN_FAILURES = 5;
-    private static final long LOGIN_LOCK_MILLIS = 10 * 60 * 1000L;
+    /** SRS §7.1：同账号连续密码失败 5 次锁定 15 分钟（账号不存在不计）。 */
+    private static final int MAX_LOGIN_FAILURES = Math.max(1, Integer.getInteger("campus.auth.maxLoginFailures", 5));
+    private static final long LOGIN_LOCK_MILLIS = Long.getLong("campus.auth.lockMillis", 15 * 60 * 1000L);
     /** DG-BE-02：默认空闲 30 分钟、绝对 12 小时到期；最近访问时间每分钟最多写一次。 */
     private static final long SESSION_IDLE_MILLIS = Long.getLong("campus.session.idleMillis", 30 * 60 * 1000L);
     private static final long SESSION_ABSOLUTE_MILLIS = Long.getLong("campus.session.absoluteMillis", 12 * 60 * 60 * 1000L);
@@ -117,17 +117,6 @@ public class AuthService {
             return null;
         }
         // 阶段四 CEM-09（2026-11-15）：密码校验通过后再查封禁，避免向密码错误者泄露封禁状态。
-        // 封禁异常发生在正确密码之后，不增加失败计数。
-        var bans = jdbc.queryForList(
-                "SELECT reason, expires_at FROM user_ban WHERE user_id=? AND lifted_at IS NULL",
-                row.get("id"));
-        if (!bans.isEmpty()) {
-            Object reason = bans.get(0).get("reason");
-            Object expiresAt = bans.get(0).get("expires_at");
-            throw new IllegalStateException("账号已被封禁：" + reason + "（至 " + expiresAt
-                    + "）。如需申诉，可在登录页提交封禁复核申请。");
-        }
-        // H1-3：先通过封禁检查，再原子复检锁定并清零；若此刻已锁定，不清零也不签发。
         long now = System.currentTimeMillis();
         LoginFailure locked = loginFailures.compute(canonical, (k, s) -> {
             if (s != null && s.lockedUntil > now) return s;
@@ -142,9 +131,7 @@ public class AuthService {
         ensureSessionTable();
         String token = UUID.randomUUID().toString();
         String tokenHash = hashSessionToken(token);
-        var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
-        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        tx.executeWithoutResult(status -> {
+        tx().executeWithoutResult(status -> {
             jdbc.queryForObject("SELECT id FROM app_user WHERE id=? FOR UPDATE", Long.class, userId);
             jdbc.update("DELETE FROM auth_session WHERE user_id=?", userId);
             long now = System.currentTimeMillis();
@@ -291,18 +278,27 @@ public class AuthService {
         String account = (String) rows.get(0).get("account");
         boolean demoAccount = account != null
                 && account.matches("^(demo(0[1-9]|1[0-9]|20)|organizer|temp0[1-3])$");
-        if (!demoAccount && (newPassword.length() < 8 || newPassword.length() > 64
-                || newPassword.chars().noneMatch(Character::isLetter)
-                || newPassword.chars().noneMatch(Character::isDigit)))
-            throw new IllegalStateException("新密码须为 8–64 位，且含字母与数字");
-        jdbc.update("UPDATE app_user SET password_hash=? WHERE id=?", hash(newPassword), userId);
-        revokeSessionsForUser(userId);
+        if (!demoAccount) PasswordPolicy.require(newPassword, "new_password");
+        tx().executeWithoutResult(status -> {
+            jdbc.update("UPDATE app_user SET password_hash=? WHERE id=?", hash(newPassword), userId);
+            deleteSessionsForUser(userId);
+        });
     }
 
     /** DG-BE-02：撤销某用户的全部持久化会话。 */
     public void revokeSessionsForUser(long userId) {
         ensureSessionTable();
+        deleteSessionsForUser(userId);
+    }
+
+    private void deleteSessionsForUser(long userId) {
         jdbc.update("DELETE FROM auth_session WHERE user_id=?", userId);
+    }
+
+    private TransactionTemplate tx() {
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        tx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return tx;
     }
 
     /** DG-BE-02：演示重置后必须清空，否则序列重启会让旧 token 指向新注册的同 id 用户。

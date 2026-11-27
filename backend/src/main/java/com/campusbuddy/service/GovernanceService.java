@@ -1,6 +1,7 @@
 package com.campusbuddy.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.core.type.TypeReference;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -147,14 +148,18 @@ public class GovernanceService {
 
     /** 与 BuddyService.notify 同口径的 outbox 写入，治理通知 type 固定「变更」。 */
     private void notify(Long userId, Long activityId, String content, String eventKey) {
+        notify(userId, activityId, content, eventKey, null);
+    }
+
+    private void notify(Long userId, Long activityId, String content, String eventKey, Long decisionId) {
         String sql = mysql
                 ? "INSERT IGNORE INTO notification(user_id, activity_id, invitation_id, type, content, " +
-                        "event_key, sender_id, status, publish_at) VALUES (?,?,?,?,?,?,?, 'PENDING', ?)"
+                        "event_key, sender_id, status, publish_at, decision_id) VALUES (?,?,?,?,?,?,?, 'PENDING', ?,?)"
                 : "INSERT INTO notification(user_id, activity_id, invitation_id, type, content, " +
-                        "event_key, sender_id, status, publish_at) VALUES (?,?,?,?,?,?,?, 'PENDING', ?) " +
+                        "event_key, sender_id, status, publish_at, decision_id) VALUES (?,?,?,?,?,?,?, 'PENDING', ?,?) " +
                         "ON CONFLICT (user_id, event_key) DO NOTHING";
         jdbc.update(sql, userId, activityId, null, "变更", truncate(content, 1000), eventKey, null,
-                ts(LocalDateTime.now()));
+                ts(LocalDateTime.now()), decisionId);
     }
 
     private String json(Object value) {
@@ -666,9 +671,11 @@ public class GovernanceService {
 
     public List<Map<String, Object>> listActivitiesAdmin() {
         var rows = jdbc.queryForList(
-                "SELECT a.*, u.nickname AS organizer_name, COALESCE(d.delisted, 0) AS delisted " +
+                "SELECT a.*, u.nickname AS organizer_name, COALESCE(d.delisted, 0) AS delisted, " +
+                        "d.decision_id AS delist_decision_id,g.execution_state " +
                         "FROM activity a LEFT JOIN app_user u ON u.id=a.organizer_id " +
                         "LEFT JOIN activity_delist d ON d.activity_id=a.id " +
+                        "LEFT JOIN governance_decision g ON g.id=d.decision_id " +
                         "ORDER BY a.id DESC LIMIT 200");
         List<Map<String, Object>> out = new ArrayList<>(rows.size());
         for (var row : rows) {
@@ -689,6 +696,8 @@ public class GovernanceService {
             m.put("updated_at", iso(row.get("updated_at")));
             m.put("organizer_name", row.get("organizer_name"));
             m.put("delisted", bool(row.get("delisted")));
+            m.put("delist_decision_id", row.get("delist_decision_id"));
+            m.putAll(executionSummary(executionOf(row.get("execution_state"))));
             out.add(m);
         }
         return out;
@@ -733,7 +742,7 @@ public class GovernanceService {
 
     // ---- 封禁 ----
 
-    private boolean isBanned(long userId) {
+    public boolean isBanned(long userId) {
         return count("SELECT COUNT(*) FROM user_ban WHERE user_id=? AND lifted_at IS NULL", userId) > 0;
     }
 
@@ -786,6 +795,83 @@ public class GovernanceService {
         m.put("result", result);
         if (note != null) m.put("note", note);
         return m;
+    }
+
+    private List<Map<String, Object>> executionOf(Object raw) {
+        if (raw == null) return new ArrayList<>();
+        try { return mapper.readValue(raw.toString(), new TypeReference<List<Map<String, Object>>>() { }); }
+        catch (Exception failure) { throw new IllegalStateException("处置清单无法读取，请联系管理员"); }
+    }
+
+    private Map<String, Object> executionSummary(List<Map<String, Object>> execution) {
+        long failed = execution.stream().filter(item -> "FAILED".equals(item.get("result"))).count();
+        return Map.of("failed_count", failed, "complete", failed == 0);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> retryDecisionExecution(long actorId, long decisionId) {
+        requireAdmin(actorId);
+        Map<String, Object> original = decisionRow(decisionId);
+        if (original == null) throw new IllegalStateException("决定不存在");
+        Long targetUserId = nullableLong(original.get("subject_user_id"));
+        if ("BAN".equals(original.get("decision_type"))) {
+            jdbc.queryForList("SELECT id FROM app_user WHERE id=? FOR UPDATE", targetUserId);
+            if (count("SELECT COUNT(*) FROM user_ban WHERE user_id=? AND decision_id=? AND lifted_at IS NULL",
+                    targetUserId, decisionId) == 0) throw new IllegalStateException("该封禁决定已不生效");
+        } else if ("DELIST".equals(original.get("decision_type"))) {
+            var activity = jdbc.queryForMap("SELECT organizer_id FROM activity WHERE id=? FOR UPDATE", original.get("activity_id"));
+            targetUserId = ((Number) activity.get("organizer_id")).longValue();
+            if (count("SELECT COUNT(*) FROM activity_delist WHERE activity_id=? AND decision_id=? AND delisted=1",
+                    original.get("activity_id"), decisionId) == 0) throw new IllegalStateException("该下架决定已不生效");
+        } else throw new IllegalStateException("该决定不支持处置重试");
+        var locked = jdbc.queryForMap("SELECT * FROM governance_decision WHERE id=? FOR UPDATE", decisionId);
+        List<Map<String, Object>> execution = executionOf(locked.get("execution_state"));
+        for (Map<String, Object> item : execution) {
+            if (!"FAILED".equals(item.get("result"))) continue;
+            Object savepoint = TransactionAspectSupport.currentTransactionStatus().createSavepoint();
+            try {
+                retryDisposition(item, targetUserId, decisionId, String.valueOf(original.get("reason")));
+                item.put("result", "DONE"); item.remove("note");
+            } catch (Exception failure) {
+                TransactionAspectSupport.currentTransactionStatus().rollbackToSavepoint(savepoint);
+                item.put("note", "处置失败，请重试");
+            } finally {
+                TransactionAspectSupport.currentTransactionStatus().releaseSavepoint(savepoint);
+            }
+        }
+        jdbc.update("UPDATE governance_decision SET execution_state=? WHERE id=?", json(execution), decisionId);
+        buddy.backfillDaytimeInvites(LocalDateTime.now());
+        logAction(actorId, "DISPOSITION_RETRY", "DECISION", decisionId, decisionId, "重试失败处置", null);
+        Map<String, Object> out = new LinkedHashMap<>(executionSummary(execution));
+        out.put("decision_id", decisionId); out.put("execution", execution);
+        return out;
+    }
+
+    private void retryDisposition(Map<String, Object> item, long targetUserId, long decisionId, String reason) {
+        long activityId = Long.parseLong(item.get("activity_id").toString());
+        if ("CANCEL".equals(item.get("action"))) {
+            buddy.cancelActivity(activityId, targetUserId, reason, Boolean.TRUE);
+            return;
+        }
+        var activity = jdbc.queryForMap("SELECT * FROM activity WHERE id=? FOR UPDATE", activityId);
+        long participationId = Long.parseLong(item.get("participation_id").toString());
+        var participation = jdbc.queryForMap("SELECT * FROM participation WHERE id=? AND user_id=? FOR UPDATE",
+                participationId, targetUserId);
+        String before = participation.get("status").toString();
+        if (!Set.of("FORMAL", "WAITING", "INVITED").contains(before)) return;
+        LocalDateTime now = LocalDateTime.now();
+        if ("FORMAL".equals(before) && !now.isBefore(asLocalDateTime(activity.get("start_time"))))
+            throw new IllegalStateException("活动已开始，需人工协调");
+        jdbc.update("UPDATE invitation SET status='INVALID',responded_at=? WHERE participation_id=? AND status='PENDING'",
+                ts(now), participationId);
+        jdbc.update("UPDATE participation SET status='WITHDRAWN',updated_at=? WHERE id=?", ts(now), participationId);
+        logParticipationEvent(participationId, activityId, targetUserId, "BAN_DISPOSAL", before, "WITHDRAWN", reason);
+        notify(targetUserId, activityId, "账号封禁处置：你已退出活动「" + activity.get("title") + "」。",
+                "notify:ban-disp:" + decisionId + ":" + participationId);
+        long organizerId = ((Number) activity.get("organizer_id")).longValue();
+        if ("FORMAL".equals(before) && organizerId != targetUserId)
+            notify(organizerId, activityId, "成员因账号封禁退出活动「" + activity.get("title") + "」。",
+                    "notify:ban-disp-org:" + decisionId + ":" + participationId);
     }
 
     public Map<String, Object> banImpact(long actorId, long targetUserId) {
@@ -861,7 +947,7 @@ public class GovernanceService {
 
         // 2. 决定与当前封禁态。
         long decisionId = insertDecision(actorId, null, "BAN", targetUserId, null, null, null,
-                reason, "封禁 " + days + " 日", expiresAt, now, now.plusDays(7), null);
+                reason, "封禁 " + days + " 日", expiresAt, null, null, null);
         // user_ban 以 user_id 为主键保存“当前封禁态”：首次封禁 INSERT；曾经解封过的
         // 用户复用同一行（否则主键冲突，且历史行不应当再阻塞再次封禁）。
         if (count("SELECT COUNT(*) FROM user_ban WHERE user_id=?", targetUserId) == 0) {
@@ -881,6 +967,7 @@ public class GovernanceService {
             long pid = ((Number) p.get("participation_id")).longValue();
             long aid = ((Number) p.get("activity_id")).longValue();
             String title = (String) p.get("title");
+            Object savepoint = TransactionAspectSupport.currentTransactionStatus().createSavepoint();
             try {
                 int changed = jdbc.update("UPDATE participation SET status='WITHDRAWN', updated_at=? " +
                                 "WHERE id=? AND status='WAITING'", ts(now), pid);
@@ -895,13 +982,17 @@ public class GovernanceService {
                         "notify:ban-disp:" + decisionId + ":" + pid);
                 execution.add(execItem("WAITING", pid, aid, "WITHDRAW", "DONE", null));
             } catch (Exception e) {
-                execution.add(execItem("WAITING", pid, aid, "WITHDRAW", "FAILED", e.getMessage()));
+                TransactionAspectSupport.currentTransactionStatus().rollbackToSavepoint(savepoint);
+                execution.add(execItem("WAITING", pid, aid, "WITHDRAW", "FAILED", "处置失败，请重试"));
+            } finally {
+                TransactionAspectSupport.currentTransactionStatus().releaseSavepoint(savepoint);
             }
         }
         for (var p : invitedRows) {
             long pid = ((Number) p.get("participation_id")).longValue();
             long aid = ((Number) p.get("activity_id")).longValue();
             String title = (String) p.get("title");
+            Object savepoint = TransactionAspectSupport.currentTransactionStatus().createSavepoint();
             try {
                 jdbc.update("UPDATE invitation SET status='INVALID', responded_at=? " +
                                 "WHERE participation_id=? AND status='PENDING'", ts(now), pid);
@@ -918,7 +1009,10 @@ public class GovernanceService {
                         "notify:ban-disp:" + decisionId + ":" + pid);
                 execution.add(execItem("INVITED", pid, aid, "INVALIDATE", "DONE", null));
             } catch (Exception e) {
-                execution.add(execItem("INVITED", pid, aid, "INVALIDATE", "FAILED", e.getMessage()));
+                TransactionAspectSupport.currentTransactionStatus().rollbackToSavepoint(savepoint);
+                execution.add(execItem("INVITED", pid, aid, "INVALIDATE", "FAILED", "处置失败，请重试"));
+            } finally {
+                TransactionAspectSupport.currentTransactionStatus().releaseSavepoint(savepoint);
             }
         }
         if ("REMOVE".equals(futureMode)) {
@@ -927,6 +1021,7 @@ public class GovernanceService {
                 long aid = ((Number) p.get("activity_id")).longValue();
                 long organizerId = ((Number) p.get("organizer_id")).longValue();
                 String title = (String) p.get("title");
+                Object savepoint = TransactionAspectSupport.currentTransactionStatus().createSavepoint();
                 try {
                     int changed = jdbc.update("UPDATE participation SET status='WITHDRAWN', updated_at=? " +
                                     "WHERE id=? AND status='FORMAL'", ts(now), pid);
@@ -947,8 +1042,11 @@ public class GovernanceService {
                     }
                     execution.add(execItem("FUTURE_FORMAL", pid, aid, "WITHDRAW", "DONE", null));
                 } catch (Exception e) {
+                    TransactionAspectSupport.currentTransactionStatus().rollbackToSavepoint(savepoint);
                     execution.add(execItem("FUTURE_FORMAL", pid, aid,
-                            "WITHDRAW", "FAILED", e.getMessage()));
+                            "WITHDRAW", "FAILED", "处置失败，请重试"));
+                } finally {
+                    TransactionAspectSupport.currentTransactionStatus().releaseSavepoint(savepoint);
                 }
             }
         } else {
@@ -967,12 +1065,16 @@ public class GovernanceService {
         if ("CANCEL".equals(organizedMode)) {
             for (var row : organizedRows) {
                 long aid = ((Number) row.get("activity_id")).longValue();
+                Object savepoint = TransactionAspectSupport.currentTransactionStatus().createSavepoint();
                 try {
                     buddy.cancelActivity(aid, targetUserId, reason, Boolean.TRUE);
                     execution.add(execItem("ORGANIZED_ACTIVE", null, aid, "CANCEL", "DONE", null));
                 } catch (Exception e) {
+                    TransactionAspectSupport.currentTransactionStatus().rollbackToSavepoint(savepoint);
                     execution.add(execItem("ORGANIZED_ACTIVE", null, aid,
-                            "CANCEL", "FAILED", e.getMessage()));
+                            "CANCEL", "FAILED", "处置失败，请重试"));
+                } finally {
+                    TransactionAspectSupport.currentTransactionStatus().releaseSavepoint(savepoint);
                 }
             }
         } else {
@@ -990,7 +1092,7 @@ public class GovernanceService {
         notify(targetUserId, null,
                 "你的账号已被封禁至 " + iso(expiresAt) + "。原因：" + reason
                         + "。如需申诉，可在登录页提交封禁复核申请。",
-                "notify:ban:" + decisionId);
+                "notify:ban:" + decisionId, decisionId);
         logAction(actorId, "BAN_USER", "USER", targetUserId, decisionId, reason, null);
         buddy.backfillDaytimeInvites(now);
 
@@ -999,6 +1101,7 @@ public class GovernanceService {
         out.put("user_id", targetUserId);
         out.put("expires_at", iso(expiresAt));
         out.put("execution", execution);
+        out.putAll(executionSummary(execution));
         return out;
     }
 
@@ -1018,7 +1121,7 @@ public class GovernanceService {
         jdbc.update("UPDATE user_ban SET lifted_at=?, lifted_by=?, lift_decision_id=?, updated_at=? " +
                         "WHERE user_id=? AND lifted_at IS NULL",
                 ts(now), actorId, decisionId, ts(now), targetUserId);
-        notify(targetUserId, null, "你的账号封禁已解除。", "notify:unban:" + decisionId);
+        notify(targetUserId, null, "你的账号封禁已解除。", "notify:unban:" + decisionId, decisionId);
         logAction(actorId, "UNBAN_USER", "USER", targetUserId, decisionId, reason, null);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("decision_id", decisionId);
@@ -1029,8 +1132,8 @@ public class GovernanceService {
     public List<Map<String, Object>> listBans(boolean expiredOnly) {
         LocalDateTime now = LocalDateTime.now();
         String sql = "SELECT b.user_id, b.decision_id, b.reason, b.banned_at, b.expires_at, " +
-                "b.lifted_at, u.account, u.nickname FROM user_ban b " +
-                "JOIN app_user u ON u.id=b.user_id";
+                "b.lifted_at, u.account, u.nickname,g.execution_state FROM user_ban b " +
+                "JOIN app_user u ON u.id=b.user_id LEFT JOIN governance_decision g ON g.id=b.decision_id";
         List<Object> args = new ArrayList<>();
         if (expiredOnly) {
             sql += " WHERE b.lifted_at IS NULL AND b.expires_at <= ?";
@@ -1046,6 +1149,8 @@ public class GovernanceService {
             m.put("nickname", row.get("nickname"));
             m.put("decision_id", row.get("decision_id"));
             m.put("reason", row.get("reason"));
+            m.put("execution", executionOf(row.get("execution_state")));
+            m.putAll(executionSummary(executionOf(row.get("execution_state"))));
             m.put("banned_at", iso(row.get("banned_at")));
             m.put("expires_at", iso(row.get("expires_at")));
             LocalDateTime expiresAt = row.get("expires_at") == null
@@ -1074,6 +1179,21 @@ public class GovernanceService {
         out.put("reason", row.get("reason"));
         out.put("banned_at", iso(row.get("banned_at")));
         out.put("expires_at", iso(row.get("expires_at")));
+        return out;
+    }
+
+    public Map<String, Object> ownRestrictions(long userId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> ban = activeBan(userId);
+        out.put("ban", ban);
+        out.put("restricted", ban != null);
+        Map<String, Object> decision = null;
+        if (ban != null) {
+            var rows = jdbc.queryForList("SELECT * FROM governance_decision WHERE id=? AND subject_user_id=?",
+                    ban.get("decision_id"), userId);
+            if (!rows.isEmpty()) decision = decisionMap(rows.get(0));
+        }
+        out.put("decision", decision);
         return out;
     }
 
@@ -1137,7 +1257,7 @@ public class GovernanceService {
                 buddy.cancelActivity(activityId, organizerId, reason, Boolean.TRUE);
             } catch (Exception e) {
                 cancelFailed = true;
-                note = "活动取消失败：" + e.getMessage();
+                note = "活动取消失败，请在活动治理中重试";
             }
         }
         for (var entry : participantStatuses.entrySet()) {
@@ -1147,8 +1267,11 @@ public class GovernanceService {
                 content += "原邀请作废。";
             }
             notify(userId, Long.valueOf(activityId), content,
-                    "notify:delist:" + decisionId + ":" + userId);
+                    "notify:delist:" + decisionId + ":" + userId, decisionId);
         }
+        jdbc.update("UPDATE governance_decision SET execution_state=? WHERE id=?",
+                json(List.of(execItem("DELIST", null, activityId, "CANCEL",
+                        cancelFailed ? "FAILED" : "DONE", cancelFailed ? "取消失败，请重试" : null))), decisionId);
         String activityStatus = jdbc.queryForObject(
                 "SELECT status FROM activity WHERE id=?", String.class, activityId);
         logAction(actorId, "DELIST_ACTIVITY", "ACTIVITY", activityId, decisionId, reason, note);
@@ -1373,7 +1496,7 @@ public class GovernanceService {
                 : "用户「" + updated.get("subject_nickname") + "」";
         notify(((Number) complaint.get("applicant_id")).longValue(), activityId,
                 "你对" + target + "的举报已处理：" + resultText,
-                "notify:complaint:" + complaintId + ":handled");
+                "notify:complaint:" + complaintId + ":handled", decisionId);
         logAction(actorId, "COMPLAINT_HANDLE", "COMPLAINT", complaintId, decisionId,
                 resultText, null);
         return updated;
@@ -1499,8 +1622,7 @@ public class GovernanceService {
             if (revRows.isEmpty())
                 throw new IllegalStateException("出勤修订记录不存在");
             Object appealUntilRaw = revRows.get(0).get("appeal_until");
-            if (appealUntilRaw == null
-                    || now.isAfter(asLocalDateTime(appealUntilRaw)))
+            if (appealUntilRaw != null && now.isAfter(asLocalDateTime(appealUntilRaw)))
                 throw new IllegalStateException("申诉期已届满");
             Map<String, Object> decision = ensureAttendanceDecision(attendanceId);
             long targetDecisionId = ((Number) decision.get("id")).longValue();
@@ -1535,6 +1657,7 @@ public class GovernanceService {
                 throw new IllegalStateException("该举报尚未处理，不能申诉");
             if (decisionId == null || decisionId.longValue() != linkedDecisionId.longValue())
                 throw new IllegalStateException("处理决定不匹配");
+            requireAppealPeriod(decisionRow(linkedDecisionId), now);
             Long existingId = pendingAppealIdByComplaint(complaintId);
             if (existingId == null) existingId = pendingAppealIdByDecision(linkedDecisionId);
             if (existingId != null) return alreadyAppeal(existingId);
@@ -1560,6 +1683,7 @@ public class GovernanceService {
         Long subjectUserId = nullableLong(rows.get(0).get("subject_user_id"));
         if (subjectUserId == null || subjectUserId.longValue() != applicantId)
             throw new IllegalStateException("只能申诉本人的决定");
+        requireAppealPeriod(rows.get(0), now);
         Long existingId = pendingAppealIdByDecision(decisionId);
         if (existingId != null) return alreadyAppeal(existingId);
         long appealId;
@@ -1573,6 +1697,12 @@ public class GovernanceService {
         bindEvidence(applicantId, evidenceIds, "appeal_id", appealId);
         logAction(applicantId, "APPEAL_FILE", "APPEAL", appealId, decisionId, reason, null);
         return getAppeal(appealId);
+    }
+
+    private void requireAppealPeriod(Map<String, Object> decision, LocalDateTime now) {
+        if (decision != null && decision.get("appeal_until") != null
+                && now.isAfter(asLocalDateTime(decision.get("appeal_until"))))
+            throw new IllegalStateException("申诉期已届满");
     }
 
     private Map<String, Object> appealMap(Map<String, Object> row) {
@@ -1735,7 +1865,7 @@ public class GovernanceService {
                         "reviewed_at=?, updated_at=? WHERE id=?",
                 reviewerId, resultDecisionId, appealState, ts(now), ts(now), appealId);
         notify(((Number) appeal.get("applicant_id")).longValue(), activityId,
-                notifyText, "notify:appeal:" + appealId + ":reviewed");
+                notifyText, "notify:appeal:" + appealId + ":reviewed", resultDecisionId);
         logAction(reviewerId, "APPEAL_REVIEW", "APPEAL", appealId, resultDecisionId,
                 text, outcome);
         return getAppeal(appealId);
@@ -1945,7 +2075,7 @@ public class GovernanceService {
                         "result_decision_id=?, updated_at=? WHERE id=?",
                 reviewerId, ts(now), decisionId, ts(now), requestId);
         notify(applicantId, null, "你的封禁复核已通过，账号封禁已解除。",
-                "notify:recovery:" + requestId + ":approved");
+                "notify:recovery:" + requestId + ":approved", decisionId);
         logAction(reviewerId, "RECOVERY_REVIEW", "RECOVERY", requestId, decisionId,
                 noteText, null);
         out.put("state", "APPROVED");
@@ -1970,11 +2100,8 @@ public class GovernanceService {
         boolean demoAccount = account != null
                 && account.matches("^(demo(0[1-9]|1[0-9]|20)|organizer|temp0[1-3]|admin2?)$");
         if (newPassword == null || newPassword.isBlank())
-            throw new IllegalStateException("新密码须为 8–64 位，且含字母与数字");
-        if (!demoAccount && (newPassword.length() < 8 || newPassword.length() > 64
-                || newPassword.chars().noneMatch(Character::isLetter)
-                || newPassword.chars().noneMatch(Character::isDigit)))
-            throw new IllegalStateException("新密码须为 8–64 位，且含字母与数字");
+            throw new ValidationException("new_password", "请填写新密码");
+        if (!demoAccount) PasswordPolicy.require(newPassword, "new_password");
         long applicantId = ((Number) req.get("applicant_id")).longValue();
         long requestId = ((Number) req.get("id")).longValue();
         jdbc.update("UPDATE app_user SET password_hash=? WHERE id=?",

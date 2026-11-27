@@ -78,9 +78,15 @@ CREATE TABLE IF NOT EXISTS notification (
     -- 业务代码写入时显式给 PENDING，由发布任务按 publish_at 翻为 PUBLISHED。
     status        VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED',
     publish_at    TIMESTAMP,
+    retry_count   INTEGER NOT NULL DEFAULT 0,
+    next_retry_at TIMESTAMP,
+    available_at  TIMESTAMP,
+    decision_id   BIGINT,
+    attendance_revision_id BIGINT,
     UNIQUE (user_id, event_key)
 );
 CREATE INDEX IF NOT EXISTS idx_notif_user_created ON notification(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notif_status_publish ON notification(status, publish_at);
 
 CREATE TABLE IF NOT EXISTS feedback (
     id               BIGSERIAL PRIMARY KEY,

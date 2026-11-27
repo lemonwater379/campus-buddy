@@ -3,7 +3,10 @@ package com.campusbuddy.service;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
@@ -133,9 +136,21 @@ public class IdempotencyService {
      * 正常返回非 null Outcome 时一律回填；抛异常或返回 null Outcome 时释放占位。
      */
     private Result runOwned(long userId, String endpoint, String key, Supplier<Outcome> action) {
-        Outcome outcome;
         try {
-            outcome = action.get();
+            var transaction = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+            transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            return transaction.execute(status -> {
+                Integer receiptStatus = jdbc.queryForObject(
+                        "SELECT http_status FROM command_receipts WHERE user_id=? AND endpoint=? AND idem_key=? FOR UPDATE",
+                        Integer.class, userId, endpoint, key);
+                if (receiptStatus == null || receiptStatus != STATUS_PLACEHOLDER)
+                    throw new IllegalStateException("幂等请求状态已变化，请重试");
+                Outcome outcome = action.get();
+                if (outcome == null)
+                    throw new IllegalStateException("幂等业务动作返回了 null Outcome");
+                backfillReceipt(userId, endpoint, key, outcome);
+                return Result.executed(outcome);
+            });
         } catch (RuntimeException | Error e) {
             try {
                 deletePlaceholder(userId, endpoint, key);
@@ -144,12 +159,6 @@ public class IdempotencyService {
             }
             throw e;
         }
-        if (outcome == null) {
-            deletePlaceholder(userId, endpoint, key);
-            throw new IllegalStateException("幂等业务动作返回了 null Outcome");
-        }
-        backfillReceipt(userId, endpoint, key, outcome);
-        return Result.executed(outcome);
     }
 
     /**
@@ -197,10 +206,10 @@ public class IdempotencyService {
 
     /** 回填占位行为正式回执（created_at 不变，仅回填 body / status）。 */
     private void backfillReceipt(long userId, String endpoint, String key, Outcome outcome) {
-        withDeadlockRetry(() -> jdbc.update(
+        jdbc.update(
                 "UPDATE command_receipts SET response_body=?, http_status=? " +
                         "WHERE user_id=? AND endpoint=? AND idem_key=? AND http_status=0",
-                outcome.responseBody(), outcome.httpStatus(), userId, endpoint, key));
+                outcome.responseBody(), outcome.httpStatus(), userId, endpoint, key);
     }
 
     /** 释放占位行（仅删 http_status=0 的行，不误删已完成回执）。 */

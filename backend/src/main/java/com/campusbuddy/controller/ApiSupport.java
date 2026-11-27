@@ -8,7 +8,8 @@ import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.*;
 
 /**
@@ -44,8 +45,9 @@ public class ApiSupport {
         out.put("success", success);
         out.put("code", code);
         out.put("message", message);
+        out.put("msg", message);
         out.put("data", deepStringifyIds(data));
-        out.put("serverTime", LocalDateTime.now().toString());
+        out.put("serverTime", OffsetDateTime.now(ZoneId.of("Asia/Shanghai")).toString());
         out.put("traceId", traceId);
         return out;
     }
@@ -94,8 +96,12 @@ public class ApiSupport {
             for (Map.Entry<?, ?> e : map.entrySet()) {
                 Object k = e.getKey();
                 Object v = e.getValue();
-                if (k instanceof String key && ID_KEYS.contains(key) && v instanceof Number n) {
-                    out.put(k, n.toString());
+                if (k instanceof String key && identityKey(key) && v instanceof Number number) {
+                    out.put(k, number.toString());
+                } else if (k instanceof String key && (key.endsWith("_ids") || key.endsWith("Ids"))
+                        && v instanceof List<?> values) {
+                    out.put(k, values.stream().map(item -> item instanceof Number
+                            ? item.toString() : deepStringifyIds(item)).toList());
                 } else {
                     out.put(k, deepStringifyIds(v));
                 }
@@ -108,6 +114,11 @@ public class ApiSupport {
             return out;
         }
         return value;
+    }
+
+    private static boolean identityKey(String key) {
+        return ID_KEYS.contains(key) || key.endsWith("_id") || key.endsWith("Id")
+                || key.endsWith("_by");
     }
 
     /** 分页参数：page 默认 1，pageSize 默认 10 并钳制在 1..50（设计 §4 列表页规约）。 */

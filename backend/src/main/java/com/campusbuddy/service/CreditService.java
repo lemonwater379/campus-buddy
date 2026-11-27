@@ -157,7 +157,10 @@ public class CreditService {
         // 3. 资格重核（锁内重核，避免截止时刻申诉与结算互相遗漏）。
         Object finalizedRaw = att.get("finalized_at");
         if (finalizedRaw == null) return false;
-        if (asLocalDateTime(finalizedRaw).plusMinutes(appealMinutes).isAfter(now)) return false;
+        var revisionRows = jdbc.queryForList("SELECT available_at,appeal_until FROM attendance_revision "
+                + "WHERE attendance_id=? AND version=? FOR UPDATE", attendanceId, att.get("version"));
+        if (revisionRows.isEmpty() || revisionRows.get(0).get("appeal_until") == null
+                || !now.isAfter(asLocalDateTime(revisionRows.get(0).get("appeal_until")))) return false;
         Integer settled = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM credit_entry WHERE attendance_id=?", Integer.class, attendanceId);
         if (settled != null && settled > 0) return false;
@@ -214,6 +217,16 @@ public class CreditService {
         List<Fact> facts = factsOf(userId);
         facts.sort(FACT_ORDER);
         if (facts.isEmpty()) return false;
+        for (Fact fact : facts) {
+            if (fact.factVersion() != fact.curVersion()) {
+                var current = jdbc.queryForList("SELECT * FROM attendance WHERE id=? FOR UPDATE", fact.attendanceId());
+                if (current.isEmpty() || hasUnresolvedDispute(current.get(0))) return false;
+                var revisions = jdbc.queryForList("SELECT appeal_until FROM attendance_revision "
+                        + "WHERE attendance_id=? AND version=?", fact.attendanceId(), fact.curVersion());
+                if (revisions.isEmpty() || revisions.get(0).get("appeal_until") == null
+                        || !LocalDateTime.now().isAfter(asLocalDateTime(revisions.get(0).get("appeal_until")))) return false;
+            }
+        }
         int storedFinal = facts.get(facts.size() - 1).scoreAfter() == null
                 ? INITIAL : facts.get(facts.size() - 1).scoreAfter();
         int score = INITIAL;
@@ -285,9 +298,10 @@ public class CreditService {
     public void settleSweep(LocalDateTime now) {
         // 1. 结算：定版时间 + 申诉期已届满的全体出勤。
         var settleIds = jdbc.queryForList(
-                "SELECT id FROM attendance WHERE finalized_at IS NOT NULL AND finalized_at <= ? " +
-                        "ORDER BY finalized_at, id",
-                Long.class, ts(now.minusMinutes(appealMinutes)));
+                "SELECT a.id FROM attendance a JOIN attendance_revision r ON r.attendance_id=a.id " +
+                        "AND r.version=a.version WHERE a.finalized_at IS NOT NULL AND r.appeal_until < ? " +
+                        "ORDER BY r.appeal_until,a.id",
+                Long.class, ts(now));
         for (Long id : settleIds) {
             try { settleOne(id, now); } catch (Exception e) { /* 下轮重试 */ }
         }

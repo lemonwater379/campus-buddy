@@ -9,6 +9,7 @@ import com.campusbuddy.service.CreditService;
 import com.campusbuddy.service.ForbiddenException;
 import com.campusbuddy.service.GovernanceService;
 import com.campusbuddy.service.IdempotencyService;
+import com.campusbuddy.service.PasswordPolicy;
 import com.campusbuddy.service.RateLimitException;
 import com.campusbuddy.service.ValidationException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -253,19 +254,16 @@ public class ApiV1Controller {
         if (key == null || key.isBlank()) return handler.get();
         String hash = ApiSupport.sha256(req.getMethod() + " " + req.getRequestURI() + "\n" + bodyJson);
         IdempotencyService.Result result = idem.execute(userId, endpointKey, key, hash, () -> {
-            ResponseEntity<String> resp;
-            try {
-                resp = handler.get();
-            } catch (ConflictException | IllegalStateException | EmptyResultDataAccessException
-                     | RateLimitException | UnauthorizedException e) {
-                resp = errorResponse(e);
-            }
+            ResponseEntity<String> resp = handler.get();
             return new IdempotencyService.Outcome(resp.getStatusCode().value(),
                     resp.getBody() == null ? "" : resp.getBody());
         });
         return switch (result.kind()) {
-            case EXECUTED, REPLAY, CONFLICT, IN_PROGRESS ->
-                    support.raw(result.responseBody(), result.httpStatus());
+            case EXECUTED, REPLAY -> support.raw(result.responseBody(), result.httpStatus());
+            case CONFLICT -> support.json(support.error("IDEMPOTENCY_CONFLICT",
+                    "同一幂等键对应了不同请求", null), HttpStatus.CONFLICT);
+            case IN_PROGRESS -> support.json(support.error("IDEMPOTENCY_IN_PROGRESS",
+                    "相同幂等键的请求正在处理中", null), HttpStatus.CONFLICT);
         };
     }
 
@@ -492,6 +490,11 @@ public class ApiV1Controller {
 
     // ---- 账号 ----
 
+    @GetMapping("/auth/policy")
+    public ResponseEntity<String> passwordPolicy() {
+        return support.json(support.ok(PasswordPolicy.publicPolicy()), HttpStatus.OK);
+    }
+
     @PostMapping({"/login", "/auth/login"})
     public ResponseEntity<String> login(@RequestBody Map<String, String> body) {
         String token = auth.login(body.get("account"), body.get("password"));
@@ -501,6 +504,7 @@ public class ApiV1Controller {
         Map<String, Object> user = new LinkedHashMap<>(auth.meForLogin(id));
         user.put("is_admin", governance.isAdmin(id));
         user.put("banned", governance.activeBan(id) != null);
+        user.put("restricted", user.get("banned"));
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("token", token);
         data.put("user", user);
@@ -522,8 +526,7 @@ public class ApiV1Controller {
         // 会注册出无法正常使用、昵称也是空白的账号（探针 P1-B1-REG-05/06/10 实测 200）。
         if (account == null || account.length() < 4 || account.length() > 32 || account.isBlank())
             throw new IllegalStateException("账号需为 4-32 个非空白字符");
-        if (password == null || password.length() < 6 || password.isBlank())
-            throw new IllegalStateException("密码至少 6 位且不能全为空格");
+        PasswordPolicy.require(password, "password");
         // 旧代码不校验昵称长度，超长时数据库 CHECK 报错被 catch 全吞，
         // 统一误报为“账号已存在”。先校验，再按异常原因区分报错。
         String nickname = body.get("nickname");
@@ -562,7 +565,13 @@ public class ApiV1Controller {
         Map<String, Object> user = new LinkedHashMap<>(auth.me(me));
         user.put("is_admin", governance.isAdmin(me));
         user.put("banned", governance.activeBan(me) != null);
+        user.put("restricted", user.get("banned"));
         return support.json(support.ok(Map.of("user", user)), HttpStatus.OK);
+    }
+
+    @GetMapping("/me/restrictions")
+    public ResponseEntity<String> restrictions(@RequestHeader(value = "Authorization", required = false) String h) {
+        return support.json(support.ok(governance.ownRestrictions(require(h))), HttpStatus.OK);
     }
 
     // 任务 10（2026-11-09）：改密码。登录态，传原密码 + 新密码；校验原密码、
@@ -1303,18 +1312,8 @@ public class ApiV1Controller {
         // 任务 4 配合（2026-11-10）：邀请通知附加 expires_at（LEFT JOIN invitation），
         // 前端倒计时优先用该字段，解析通知文案为兜底；非邀请类通知该字段为 null。
         // 阶段一：只返回已发布通知（outbox），data 额外保留 unread 字段。
-        var all = buddy.listNotifications(me, unreadOnly);
         int[] pp = ApiSupport.pagination(page, pageSize);
-        Map<String, Object> data = ApiSupport.page(all, pp[0], pp[1]);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> items = (List<Map<String, Object>>) data.get("items");
-        for (var row : items) {
-            Object invitationId = row.get("invitation_id");
-            if (row.get("invitation_status") == null && invitationId != null) {
-                var statuses = jdbc.queryForList("SELECT status FROM invitation WHERE id=?", String.class, invitationId);
-                row.put("invitation_status", statuses.isEmpty() ? null : statuses.get(0));
-            }
-        }
+        Map<String, Object> data = buddy.listNotifications(me, pp[0], pp[1], unreadOnly);
         data.put("unread", buddy.unreadCount(me));
         return support.json(support.ok(data), HttpStatus.OK);
     }
@@ -1371,7 +1370,8 @@ public class ApiV1Controller {
         if (row == null) throw new IllegalStateException("记录不存在");
         Long applicantId = longOf(row.get("applicant_id"));
         // 仅举报人本人或管理员可见；他人一律按不存在处理，不泄露记录存在性。
-        if (applicantId == null || (applicantId != me && !governance.isAdmin(me)))
+        if (applicantId == null || (applicantId != me
+                && (!governance.isAdmin(me) || governance.isBanned(me))))
             throw new IllegalStateException("记录不存在");
         return support.json(support.ok(strIds(row, GOVERNANCE_ID_KEYS)), HttpStatus.OK);
     }
@@ -1404,7 +1404,8 @@ public class ApiV1Controller {
         Map<String, Object> row = governance.getAppeal(id);
         if (row == null) throw new IllegalStateException("记录不存在");
         Long applicantId = longOf(row.get("applicant_id"));
-        if (applicantId == null || (applicantId != me && !governance.isAdmin(me)))
+        if (applicantId == null || (applicantId != me
+                && (!governance.isAdmin(me) || governance.isBanned(me))))
             throw new IllegalStateException("记录不存在");
         return support.json(support.ok(strIds(row, GOVERNANCE_ID_KEYS)), HttpStatus.OK);
     }
@@ -1505,6 +1506,14 @@ public class ApiV1Controller {
                         intVal(body, "days"), str(body, "reason"),
                         str(body, "future_formal"), str(body, "organized")),
                         GOVERNANCE_ID_KEYS)), HttpStatus.OK));
+    }
+
+    @PostMapping("/admin/decisions/{id}/retry")
+    public ResponseEntity<String> retryDecision(@PathVariable long id,
+            @RequestHeader(value = "Authorization", required = false) String h, HttpServletRequest req) {
+        long me = requireAdmin(h);
+        return idempotent(req, me, "POST /api/v1/admin/decisions/{id}/retry", Long.toString(id), () ->
+                support.json(support.ok(governance.retryDecisionExecution(me, id)), HttpStatus.OK));
     }
 
     @PostMapping("/admin/users/{id}/unban")

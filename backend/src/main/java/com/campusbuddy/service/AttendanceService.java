@@ -35,7 +35,6 @@ public class AttendanceService {
     private static final int CHECKIN_CLOSE_MINUTES_AFTER_START = 30;
     /** 评价可改期限 7 日；出勤结论申诉期 7 日（SDD，按代码常量固定）。 */
     private static final int EVALUATION_DAYS = 7;
-    private static final int APPEAL_DAYS = 7;
     private static final Set<String> RESULTS =
             Set.of("PRESENT", "ABSENT_VERIFIED", "EXEMPT", "UNVERIFIED");
 
@@ -90,15 +89,18 @@ public class AttendanceService {
     /** 与 BuddyService.notify 同口径的 outbox 写入：显式 status='PENDING'、
      *  publish_at=now、event_key 去重，MySQL 用 INSERT IGNORE、PostgreSQL 用
      *  ON CONFLICT DO NOTHING。通知 type 仅使用现有 CHECK 允许值，出勤用「变更」。 */
-    private void notify(Long userId, Long activityId, String type, String content, String eventKey) {
+    private void notify(Long userId, Long activityId, String type, String content, String eventKey,
+                        long attendanceId, long version) {
+        Long revisionId = jdbc.queryForObject("SELECT id FROM attendance_revision WHERE attendance_id=? AND version=?",
+                Long.class, attendanceId, version);
         String sql = mysql
                 ? "INSERT IGNORE INTO notification(user_id, activity_id, invitation_id, type, content, " +
-                        "event_key, sender_id, status, publish_at) VALUES (?,?,?,?,?,?,?, 'PENDING', ?)"
+                        "event_key, sender_id, status, publish_at, attendance_revision_id) VALUES (?,?,?,?,?,?,?, 'PENDING', ?,?)"
                 : "INSERT INTO notification(user_id, activity_id, invitation_id, type, content, " +
-                        "event_key, sender_id, status, publish_at) VALUES (?,?,?,?,?,?,?, 'PENDING', ?) " +
+                        "event_key, sender_id, status, publish_at, attendance_revision_id) VALUES (?,?,?,?,?,?,?, 'PENDING', ?,?) " +
                         "ON CONFLICT (user_id, event_key) DO NOTHING";
         jdbc.update(sql, userId, activityId, null, type, content, eventKey, null,
-                ts(LocalDateTime.now()));
+                ts(LocalDateTime.now()), revisionId);
     }
 
     // ---- 签到码派生（4.1） ----
@@ -423,11 +425,11 @@ public class AttendanceService {
         jdbc.update("INSERT INTO attendance_revision(attendance_id, version, actor_id, result, reason, " +
                         "available_at, appeal_until) VALUES (?,?,?,?,?,?,?)",
                 attendanceId, newVersion, organizerId, result, reason,
-                ts(now), ts(now.plusDays(APPEAL_DAYS)));
+                null, null);
         // 10. 通知被核对者（与 BuddyService.notify 同口径的 outbox，type 用「变更」）。
         notify(targetUserId, activityId, "变更",
                 "活动「" + act.get("title") + "」出勤结果：" + resultLabel(result) + "。",
-                "notify:attendance:" + attendanceId + ":v" + newVersion);
+                "notify:attendance:" + attendanceId + ":v" + newVersion, attendanceId, newVersion);
         // 11. 返回更新后的单行（附昵称与签到时间）。
         return attendanceRow(activityId, targetUserId);
     }
@@ -480,10 +482,10 @@ public class AttendanceService {
         jdbc.update("INSERT INTO attendance_revision(attendance_id, version, actor_id, result, reason, " +
                         "available_at, appeal_until) VALUES (?,?,?,?,?,?,?)",
                 attendanceId, newVersion, adminId, result, reason,
-                ts(now), ts(now.plusDays(APPEAL_DAYS)));
+                null, null);
         notify(organizerId, activityId, "变更",
                 "活动「" + act.get("title") + "」你的出勤（组织者本人）已由管理员核对为：" + resultLabel(result) + "。",
-                "notify:attendance:" + attendanceId + ":v" + newVersion);
+                "notify:attendance:" + attendanceId + ":v" + newVersion, attendanceId, newVersion);
         Map<String, Object> out = attendanceRow(activityId, organizerId);
         out.put("new_version", newVersion);
         return out;
@@ -525,7 +527,7 @@ public class AttendanceService {
         jdbc.update("INSERT INTO attendance_revision(attendance_id, version, actor_id, result, reason, " +
                         "available_at, appeal_until) VALUES (?,?,?,?,?,?,?)",
                 attendanceId, newVersion, adminId, result, reason,
-                ts(now), ts(now.plusDays(APPEAL_DAYS)));
+                null, null);
         Long revisionId = jdbc.queryForObject(
                 "SELECT id FROM attendance_revision WHERE attendance_id=? AND version=?",
                 Long.class, attendanceId, newVersion);
@@ -533,7 +535,7 @@ public class AttendanceService {
                 "SELECT title FROM activity WHERE id=?", String.class, activityId);
         notify(userId, activityId, "变更",
                 "活动「" + title + "」出勤结果已由管理员复核更正为：" + resultLabel(result) + "。",
-                "notify:attendance:" + attendanceId + ":v" + newVersion);
+                "notify:attendance:" + attendanceId + ":v" + newVersion, attendanceId, newVersion);
         Map<String, Object> out = attendanceRow(activityId, userId);
         if (out == null) out = new LinkedHashMap<>();
         out.put("new_revision_id", revisionId);
@@ -575,10 +577,10 @@ public class AttendanceService {
                 jdbc.update("INSERT INTO attendance_revision(attendance_id, version, actor_id, result, reason, " +
                                 "available_at, appeal_until) VALUES (?,?,NULL,?,?,?,?)",
                         attendanceId, newVersion, newResult, reason,
-                        ts(now), ts(now.plusDays(APPEAL_DAYS)));
+                        null, null);
                 notify(userId, activityId, "变更",
                         "活动「" + title + "」出勤结果：" + resultLabel(newResult) + "。",
-                        "notify:attendance:" + attendanceId + ":v" + newVersion);
+                        "notify:attendance:" + attendanceId + ":v" + newVersion, attendanceId, newVersion);
             } else {
                 jdbc.update("UPDATE attendance SET finalized_at=? WHERE id=?", ts(now), attendanceId);
             }

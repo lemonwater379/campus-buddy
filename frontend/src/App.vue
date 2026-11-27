@@ -5,7 +5,7 @@
         <img class="logo" src="/img/logo.webp" alt="" />
         <h1>找个搭子</h1>
       </div>
-      <nav v-if="user" id="mobile-nav" ref="mobileNav" aria-label="站点导航" :class="{open: menuOpen}" @touchstart="onDrawerTouchStart" @touchend="onDrawerTouchEnd">
+      <nav v-if="user && !user.restricted" id="mobile-nav" ref="mobileNav" aria-label="站点导航" :class="{open: menuOpen}" @touchstart="onDrawerTouchStart" @touchend="onDrawerTouchEnd">
         <div class="nav-mobile-only nav-mobile-head">
           <strong>菜单</strong>
           <button type="button" class="ghost drawer-close" @click="closeDrawer()" aria-label="关闭菜单">×</button>
@@ -27,9 +27,10 @@
           </button>
           <div v-show="userMenuOpen" id="account-actions" class="user-menu-pop">
             <p class="user-menu-greet"><strong>{{ user.nickname }}</strong><span>{{ user.account }}</span></p>
-            <button v-if="user.is_admin" type="button" :aria-current="view === 'admin' ? 'page' : undefined" @click="userMenuRun(() => go('admin'))">治理工作台</button>
-            <button type="button" :aria-current="view === 'profile' ? 'page' : undefined" @click="userMenuRun(openProfile)">个人资料</button>
-            <button type="button" :aria-current="view === 'password' ? 'page' : undefined" @click="userMenuRun(() => go('password'))">修改密码</button>
+            <button v-if="user.is_admin && !user.restricted" type="button" :aria-current="view === 'admin' ? 'page' : undefined" @click="userMenuRun(() => go('admin'))">治理工作台</button>
+            <button v-if="!user.restricted" type="button" :aria-current="view === 'profile' ? 'page' : undefined" @click="userMenuRun(openProfile)">个人资料</button>
+            <button v-if="!user.restricted" type="button" :aria-current="view === 'password' ? 'page' : undefined" @click="userMenuRun(() => go('password'))">修改密码</button>
+            <button v-if="user.restricted" type="button" @click="userMenuRun(() => go('restricted'))">本人决定与申诉</button>
             <hr class="user-menu-sep" />
             <button type="button" @click="userMenuRun(logout)">退出登录</button>
           </div>
@@ -37,7 +38,7 @@
         <!-- 任务 2（2026-11-21）：主题开关不再只给未登录态；登录后顶栏保留同一枚按钮，
              用户菜单与移动抽屉不再重复入口，避免同一状态出现两套开关。 -->
         <button class="ghost theme-btn" @click="toggleTheme" :aria-pressed="darkMode"><span class="theme-icon">{{ darkMode ? '☀️' : '🌙' }}</span><span class="theme-label">{{ darkMode ? ' 浅色模式' : ' 深色模式' }}</span><span class="theme-label-short">{{ darkMode ? ' 浅色' : ' 深色' }}</span></button>
-        <button v-if="user" ref="menuBtn" type="button" class="menu-btn" @click="menuOpen = !menuOpen" :aria-expanded="menuOpen" aria-controls="mobile-nav" :aria-label="unread ? '菜单，通知未读 ' + unread + ' 条' : '菜单'">☰ 菜单<span v-if="unread" class="menu-unread-dot" aria-hidden="true"></span></button>
+        <button v-if="user && !user.restricted" ref="menuBtn" type="button" class="menu-btn" @click="menuOpen = !menuOpen" :aria-expanded="menuOpen" aria-controls="mobile-nav" :aria-label="unread ? '菜单，通知未读 ' + unread + ' 条' : '菜单'">☰ 菜单<span v-if="unread" class="menu-unread-dot" aria-hidden="true"></span></button>
       </div>
     </div>
     <div v-if="user && menuOpen" class="nav-backdrop" @click="closeDrawer()"></div>
@@ -118,16 +119,16 @@
           <p id="reg-account-slot" class="field-slot" :class="{'field-error': regErrors.account}" :role="regErrors.account ? 'alert' : undefined">{{ regErrors.account || '4–32 个字符，区分大小写' }}</p>
           <label class="field-label" for="reg-password">密码（必填）</label>
           <div class="pwd-row">
-            <input id="reg-password" v-model="password" :type="showPwdReg ? 'text' : 'password'" placeholder="8–64 位，含字母与数字" autocomplete="new-password" :aria-describedby="(regPwdError || regPwdServerError) ? 'reg-password-slot' : undefined" :aria-invalid="(regPwdError || regPwdServerError) ? 'true' : undefined" @input="onConfirmInput" />
+            <input id="reg-password" v-model="password" :type="showPwdReg ? 'text' : 'password'" :placeholder="passwordPolicyText" autocomplete="new-password" :aria-describedby="(regPwdError || regPwdServerError) ? 'reg-password-slot' : undefined" :aria-invalid="(regPwdError || regPwdServerError) ? 'true' : undefined" @input="onConfirmInput" />
             <button type="button" class="pwd-eye" :aria-pressed="showPwdReg" :aria-label="showPwdReg ? '隐藏密码' : '显示密码'" @click="showPwdReg = !showPwdReg"><EyeOff v-if="showPwdReg" :size="20" aria-hidden="true" /><Eye v-else :size="20" aria-hidden="true" /></button>
           </div>
           <p v-if="regPwdError || regPwdServerError" id="reg-password-slot" class="field-slot field-error" role="alert">{{ regPwdError || regPwdServerError }}</p>
           <ul class="pwd-rules">
-            <li :class="{ok: pwdRuleLen}"><span class="tick">{{ pwdRuleLen ? '✓' : '○' }}</span> 8–64 位</li>
+            <li :class="{ok: pwdRuleLen}"><span class="tick">{{ pwdRuleLen ? '✓' : '○' }}</span> {{ passwordPolicy.minLength }}–{{ passwordPolicy.maxLength }} 位</li>
             <li :class="{ok: pwdRuleLetter}"><span class="tick">{{ pwdRuleLetter ? '✓' : '○' }}</span> 含字母</li>
             <li :class="{ok: pwdRuleDigit}"><span class="tick">{{ pwdRuleDigit ? '✓' : '○' }}</span> 含数字</li>
           </ul>
-          <p class="field-hint">{{ (pwdRuleLen && pwdRuleLetter && pwdRuleDigit) ? '已满足建议强度' : '以上为建议强度，未全满足仍可注册。' }}</p>
+          <p class="field-hint">{{ (pwdRuleLen && pwdRuleLetter && pwdRuleDigit) ? '已满足密码要求' : '密码须同时满足以上要求。' }}</p>
           <label class="field-label" for="reg-password-confirm">确认密码（必填）</label>
           <div class="pwd-row">
             <input id="reg-password-confirm" v-model="passwordConfirm" :type="showPwdReg ? 'text' : 'password'" placeholder="再次输入相同的密码" autocomplete="new-password" aria-describedby="reg-confirm-slot" :aria-invalid="regConfirmError ? 'true' : undefined" @input="onConfirmInput" />
@@ -143,7 +144,8 @@
       <p class="hint">账号可自定（建议用学号），没有学号也可以注册。</p>
     </section>
 
-    <section v-if="!user && view==='recovery'" class="login-page recovery-page">
+    <RestrictedAccount v-if="user?.restricted && view === 'restricted'" :api="api" :format-time="fmtWeek" @recovery="go('recovery')" @restored="restoreOrdinarySession" @logout="logout" />
+    <section v-if="(!user || user.restricted) && view==='recovery'" class="login-page recovery-page">
       <div class="card recovery-card">
         <h3>账号恢复申请</h3>
         <p class="meta">忘记密码、或账号被封禁需要复核，都可在这里提交申请。提交后请保存好申请编号与查询凭据，凭据只显示一次。</p>
@@ -183,7 +185,7 @@
         <label class="field-label" for="rec-credential">重置凭据</label>
         <input id="rec-credential" v-model="resetForm.credential" placeholder="管理员转交的重置凭据" />
         <label class="field-label" for="rec-newpw">新密码</label>
-        <input id="rec-newpw" v-model="resetForm.new_password" type="password" autocomplete="new-password" placeholder="8–64 位，含字母与数字" />
+        <input id="rec-newpw" v-model="resetForm.new_password" type="password" autocomplete="new-password" :placeholder="passwordPolicyText" />
         <button class="primary" :disabled="resetBusy" @click="useResetCredential">{{ resetBusy ? '提交中…' : '重置密码' }}</button>
         <p class="hint">凭据一次性有效，成功后需回登录页用新密码登录。</p>
       </div>
@@ -773,7 +775,7 @@
       <label class="field-label" for="pw-new">新密码</label>
       <input id="pw-new" v-model="pwForm.newPw" type="password" autocomplete="new-password" />
       <button class="primary" :disabled="pwBusy" @click="changePassword">{{ pwBusy ? '提交中…' : '修改密码' }}</button>
-      <p class="hint">新密码须 8–64 位，且含字母与数字；修改后需要重新登录。</p>
+      <p class="hint">新密码须 {{ passwordPolicyText }}；修改后需要重新登录。</p>
     </section>
 
     <section v-if="user && view==='roster'" class="card roster-page" aria-labelledby="roster-title">
@@ -1043,6 +1045,8 @@
             <p class="meta">原因：{{ b.reason }}　起：<span class="nowrap">{{ fmtWeek(b.banned_at) }}</span>　止：<span class="nowrap">{{ fmtWeek(b.expires_at) }}</span></p>
             <p v-if="b.review_deadline_at" class="meta">复核截止：<span class="nowrap">{{ fmtWeek(b.review_deadline_at) }}</span><span v-if="b.overdue" class="badge badge-full">已逾期</span></p>
             <template v-if="!b.lifted_at">
+              <p v-if="b.failed_count" role="status">仍有 {{ b.failed_count }} 项处置失败，封禁已生效。</p>
+              <button v-if="b.failed_count" class="warn" :disabled="!!adminBusyKey" @click="retryDecision(b.decision_id)">重试失败处置</button>
               <input v-model="b._reason" maxlength="500" placeholder="解封原因" />
               <button class="ghost" :disabled="adminBusyKey === 'unban-' + b.user_id" @click="unbanUser(b)">解封</button>
             </template>
@@ -1058,6 +1062,8 @@
           <div v-for="a in pageItems" :key="'ag-' + a.id" class="gov-row">
             <p><b>{{ a.title }}</b> <span class="activity-no">#{{ a.id }}</span> <span class="badge">{{ a.status }}</span><span v-if="a.delisted" class="badge badge-full">已下架</span></p>
             <p class="meta"><span class="nowrap">{{ fmtWeek(a.start_time) }}</span>　组织者：{{ a.organizer_name || '—' }}</p>
+            <p v-if="a.delisted && a.failed_count" role="status">下架已生效，活动取消尚未完成。</p>
+            <button v-if="a.delisted && a.failed_count" class="warn" :disabled="!!adminBusyKey" @click="retryDecision(a.delist_decision_id)">重试活动取消</button>
             <input v-model="a._reason" maxlength="500" :placeholder="a.delisted ? '恢复展示原因' : '下架原因'" />
             <button v-if="!a.delisted" class="warn" :disabled="adminBusyKey === 'act-' + a.id" @click="delistActivity(a)">下架</button>
             <button v-else class="ghost" :disabled="adminBusyKey === 'act-' + a.id" @click="relistActivity(a)">恢复展示</button>
@@ -1257,11 +1263,14 @@ import OrganizerRoster from './components/OrganizerRoster.vue'
 import PagedList from './components/PagedList.vue'
 import PaginationControls from './components/PaginationControls.vue'
 import SectionNav from './components/SectionNav.vue'
+import RestrictedAccount from './components/RestrictedAccount.vue'
 // 应用版本号：与 backend/pom.xml、frontend/package.json 三处同步维护（规则见仓库根 CHANGELOG.md）。
-const APP_VERSION = '1.1.0'
+const APP_VERSION = '1.2.0'
 // ICP 备案号只在已备案的腾讯云域名/IP 上悬挂；微软云（海外）等其他入口不显示
 const SHOW_ICP = ['tangyuxiang.xyz', 'www.tangyuxiang.xyz', '43.143.97.80'].includes(window.location.hostname)
 const view = ref('hall')
+const passwordPolicy = ref({ minLength: 8, maxLength: 20 })
+const passwordPolicyText = computed(() => `${passwordPolicy.value.minLength}–${passwordPolicy.value.maxLength} 位，含字母与数字`)
 // 详情页从哪来（大厅 / 我的活动），返回时回到原地（2026-11-10 详情独立页）。
 const detailFrom = ref('hall')
 const menuOpen = ref(false)
@@ -1668,6 +1677,11 @@ function unwrapEnvelope(j, r) {
       || (typeof j.error === 'string' ? j.error : '') || ('请求失败 ' + status)
     const errCode = (errObj && (errObj.code ?? errObj.error_code)) ?? code ?? status
     const errData = errObj ? (errObj.data ?? null) : (isObj ? (j.data ?? null) : null)
+    if (errCode === 'ACCOUNT_RESTRICTED' && user.value && !user.value.restricted) {
+      clearAccountState()
+      user.value = { ...user.value, banned: true, restricted: true }
+      view.value = 'restricted'
+    }
     throw apiFail(message, errCode, errData, status)
   }
   let data = isObj && 'data' in j ? j.data : j
@@ -2723,12 +2737,12 @@ function confirmPicker() {
 // 任务 18：弱密码提示（非阻塞，仅提示；注册逻辑不改）。
 const isWeakPassword = computed(() => {
   const p = password.value
-  return !!p && (p.length < 8 || p.length > 64 || !/[A-Za-z]/.test(p) || !/\d/.test(p))
+  return !!p && (p.length < passwordPolicy.value.minLength || p.length > passwordPolicy.value.maxLength || !/\p{L}/u.test(p) || !/\p{Nd}/u.test(p))
 })
 // 2026-11-17：注册页密码规则清单（与 isWeakPassword 同源拆分；仅提示，不拦截提交）。
-const pwdRuleLen = computed(() => { const p = password.value; return p.length >= 8 && p.length <= 64 })
-const pwdRuleLetter = computed(() => /[A-Za-z]/.test(password.value))
-const pwdRuleDigit = computed(() => /\d/.test(password.value))
+const pwdRuleLen = computed(() => { const p = password.value; return p.length >= passwordPolicy.value.minLength && p.length <= passwordPolicy.value.maxLength })
+const pwdRuleLetter = computed(() => /\p{L}/u.test(password.value))
+const pwdRuleDigit = computed(() => /\p{Nd}/u.test(password.value))
 // ===== 2026-11-17：注册独立页（字段呈现与校验，均为前端呈现层） =====
 function focusAuthField(id) {
   const el = document.getElementById(id)
@@ -2779,6 +2793,10 @@ function submitRegister() {
   else if (acc.length < 4) { regErrors.value.account = '账号至少 4 个字符'; issues.push({ field: 'reg-account', text: '账号至少 4 个字符' }) }
   else if (acc.length > 32) { regErrors.value.account = '账号最多 32 个字符'; issues.push({ field: 'reg-account', text: '账号最多 32 个字符' }) }
   if (!password.value) { regPwdError.value = '请输入密码'; issues.push({ field: 'reg-password', text: '请填写密码' }) }
+  else if (!pwdRuleLen.value || !pwdRuleLetter.value || !pwdRuleDigit.value) {
+    regPwdError.value = '密码须为 ' + passwordPolicyText.value
+    issues.push({ field: 'reg-password', text: regPwdError.value })
+  }
   if (!passwordConfirm.value) { regConfirmError.value = '请再次输入密码'; issues.push({ field: 'reg-password-confirm', text: '请再次输入密码' }) }
   else if (passwordConfirm.value !== password.value) { regConfirmError.value = '两次输入的密码不一致，请重新输入'; issues.push({ field: 'reg-password-confirm', text: '两次输入的密码不一致，请重新输入' }) }
   if (nickname.value && [...nickname.value].length > 30) { regErrors.value.nickname = '昵称最多 30 字'; issues.push({ field: 'reg-nickname', text: '昵称最多 30 字' }) }
@@ -2968,6 +2986,11 @@ async function login() {
     // 只拉大厅不够——顶栏未读数常驻显示，通知必须登录时就重拉，否则
     // 停在通知页换号会直接亮出上一个人的列表。
     clearAccountState()
+    if (user.value.restricted) {
+      authReturn.value = null
+      view.value = 'restricted'
+      return
+    }
     // 登录页是单独一页：默认进大厅（2026-11-10 游客不看内容）。
     // 2026-11-17：有来源（authReturn）时回来源；详情先刷新再展示。
     const ret = authReturn.value
@@ -3181,7 +3204,8 @@ function onUserMenuFocusOut(e) {
 async function userMenuRun(fn) {
   try { await fn() } finally { userMenuOpen.value = false }
 }
-function logout() {
+async function logout() {
+  const previousToken = token.value
   if (authModalTimer !== null) closeAuthModal()
   if (isAuthSuccessMsg(msg.value)) msg.value = ''
   token.value = ''; localStorage.removeItem('token'); user.value = null; clearAccountState(); view.value = 'hall'
@@ -3189,6 +3213,10 @@ function logout() {
   password.value = ''
   // 任务 2：回到登录页时刷新底部的大厅摘要。
   loadLoginHall()
+  if (previousToken) {
+    const root = (apiBase.value.trim().replace(/\/$/, '') || '') + '/api/v1'
+    try { await fetch(root + '/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + previousToken } }) } catch (_) { }
+  }
 }
 // UI 配图（2026-11-10，用户定：用通用配图，不按分类配专用图——专用图使用场景有限）。
 // 2026-11-17：活动可选封面——有 cover_url 用活动自己的，否则按 id 轮换 3 张通用封面；
@@ -3809,6 +3837,12 @@ async function removeMember(r, activityId) {
     if (reason === null) return
     const text = reason.trim()
     if (!text) { showMsg('请填写移出原因'); return }
+    const impact = r.status === 'WAITING'
+      ? '该成员将退出候补队列。'
+      : r.status === 'INVITED'
+        ? '该成员的待确认邀请将作废并释放预留名额，符合条件的下一位候补将收到递补邀请。'
+        : '该成员将退出活动并释放正式名额，符合条件的下一位候补将收到递补邀请。'
+    if (!confirm(`确认移出成员「${r.nickname}」？\n原因：${text}\n${impact}\n系统将通知该成员并保留处理记录；撤销移出不会自动恢复名额。`)) return
     await postRetryable('/activities/' + aid + '/members/' + r.user_id + '/remove', { reason: text })
     showMsg('已移出该成员')
     if (view.value === 'roster') await openRoster(aid)
@@ -4096,11 +4130,12 @@ async function useResetCredential() {
     saveRecoveryMine(null)
     account.value = (recoveryForm.value.account || '').trim()
     password.value = ''
+    token.value = ''; localStorage.removeItem('token'); user.value = null; clearAccountState()
     view.value = 'hall'
     showMsg('密码已重置，请用新密码登录')
   } catch (e) { showMsg(friendlyErr(e)) } finally { resetBusy.value = false }
 }
-function backToLogin() { recoveryStatusData.value = null; view.value = 'hall' }
+function backToLogin() { recoveryStatusData.value = null; view.value = user.value?.restricted ? 'restricted' : 'hall' }
 // ===== 阶段四 CEM-09：治理工作台 =====
 const ADMIN_ACTION_LABEL = {
   COMPLAINT_FILE: '提交举报', COMPLAINT_HANDLE: '处理举报', APPEAL_FILE: '提交申诉', APPEAL_REVIEW: '复核申诉',
@@ -4242,16 +4277,25 @@ async function banUser(u) {
   if (!confirm(`确认封禁「${u.nickname || u.account}」${days} 日？`)) return
   adminBusyKey.value = 'ban-' + u.id
   try {
-    await api('/admin/users/' + u.id + '/ban', 'POST', {
+    const result = await api('/admin/users/' + u.id + '/ban', 'POST', {
       days, reason,
       future_formal: adminBanForm.value.future_formal,
       organized: adminBanForm.value.organized,
     })
-    showMsg('已封禁该用户')
+    showMsg(result.failed_count ? `封禁已生效，仍有 ${result.failed_count} 项处置失败，可在封禁记录中重试` : '已封禁该用户')
     adminBanTarget.value = null
     adminBanImpact.value = null
     await loadAdmin()
   } catch (e) { showMsg(friendlyErr(e)) } finally { adminBusyKey.value = '' }
+}
+async function retryDecision(id) {
+  if (adminBusyKey.value || !id) return
+  adminBusyKey.value = 'retry-' + id
+  try {
+    const result = await api('/admin/decisions/' + id + '/retry', 'POST', {})
+    showMsg(result.complete ? '失败处置已完成' : `仍有 ${result.failed_count} 项处置失败，请稍后重试`)
+    await loadAdmin()
+  } catch (failure) { showMsg(friendlyErr(failure)) } finally { adminBusyKey.value = '' }
 }
 async function unbanUser(b) {
   if (!b || adminBusyKey.value) return
@@ -4272,8 +4316,8 @@ async function delistActivity(a) {
   if (!confirm(`确认下架活动「${a.title}」？进行中的活动会被取消。`)) return
   adminBusyKey.value = 'act-' + a.id
   try {
-    await api('/admin/activities/' + a.id + '/delist', 'POST', { reason })
-    showMsg('活动已下架')
+    const result = await api('/admin/activities/' + a.id + '/delist', 'POST', { reason })
+    showMsg(result.cancel_failed ? '活动已下架，活动取消尚未完成，可重试' : '活动已下架')
     await loadAdmin()
   } catch (e) { showMsg(friendlyErr(e)) } finally { adminBusyKey.value = '' }
 }
@@ -4711,7 +4755,14 @@ async function changePassword() {
   } catch (e) { msg.value = friendlyErr(e) } finally { pwBusy.value = false }
 }
 async function resetDemo() { if (!confirm('确认恢复演示数据吗？当前业务数据会被清空。')) return; await api('/demo/reset', 'POST'); msg.value = '演示数据已恢复'; loadHall() }
+function restoreOrdinarySession(identity) {
+  clearAccountState()
+  user.value = identity
+  view.value = 'hall'
+  loadHall(); loadNotif()
+}
 function go(v, { load = true } = {}) {
+  if (user.value?.restricted && !['restricted', 'recovery'].includes(v)) v = 'restricted'
   navigationSeq++
   queueRefreshAt = calibratedNow()
   membershipNotice.value = null
@@ -4784,6 +4835,7 @@ watch([msg, view, user], () => {
 // 任务 18：每秒检查一次递补邀请是否过期；过期后自动刷新为已过期/已顺延态，
 // 不再显示可点的接受/拒绝按钮（每活动只触发一次，避免每秒重复拉取）。
 watch(nowTick, () => {
+  if (user.value?.restricted) return
   // G14：仅在相关页可见且无写入时原地刷新候补快照，不把本地时钟当终态写回。
   if (user.value && !document.hidden && nowTick.value - queueRefreshAt >= 15000
     && !signupLocked.value && !actionBusy.value.size && !authModal.value.visible) {
@@ -4830,16 +4882,20 @@ onMounted(async () => {
   tickTimer = setInterval(() => { nowTick.value = calibratedNow() }, 1000)
   // 任务 9：刷新后保持深色偏好（localStorage 'theme'）。
   applyTheme()
+  try { passwordPolicy.value = await api('/auth/policy') } catch (_) { }
   // 任务 4：地址带 ?demo=1 时开启演示模式（页脚恢复入口出现），写入 localStorage。
   if (new URLSearchParams(location.search).get('demo') === '1') {
     demoMode.value = true; localStorage.setItem('demoMode', '1')
   }
   // 未登录只见登录页，不拉大厅数据；带 token 才恢复登录并拉大厅（2026-11-10）。
   if (token.value) {
-    loadHall()
     // 任务 3：刷新页面带 token 恢复登录时，未读数也要立即是当前账号的，
     // 不能等到手动点「通知」才刷。
-    try { const j = await api('/me'); user.value = j.user; loadNotif() } catch { logout() }
+    try {
+      const j = await api('/me'); user.value = j.user
+      if (user.value.restricted) view.value = 'restricted'
+      else { loadHall(); loadNotif() }
+    } catch { logout() }
   } else {
     // 任务 2：未登录时只拉公开大厅数据，供登录页底部摘要显示。
     loadLoginHall()
