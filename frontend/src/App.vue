@@ -45,16 +45,17 @@
   </header>
   <div class="site-notice">本网站仅用于课程设计展示使用，不对外开放</div>
   <main :class="{'workspace-main': user && (view === 'hall' || view === 'roster')}" :inert="menuOpen">
-    <div v-if="msg && !authModal.visible" class="msg" :role="!user && loginHint ? 'alert' : undefined">{{ msg }}<button v-if="msgAction && msg === msgAction.text" class="ghost msg-action" @click="msgAction.run()">查看我报名的活动</button><button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
-    <p v-if="!user && loginHint && view!=='recovery' && view!=='register'" class="hint">还没有账号？<button type="button" class="link-btn" @click="goAuth('register')">注册新账号</button></p>
+    <p v-if="user && !sessionSynced" class="session-sync-notice hint" role="status">{{ sessionSyncFailed ? '登录状态同步失败，保留本机已登录身份；联网后会自动重试。' : '正在同步登录状态，暂时显示本机已登录身份…' }}（{{ user.nickname }}）</p>
+    <p v-if="user && !networkOnline" class="hint" role="status">当前离线，报名、退出等操作暂不可用，请联网并同步后再试。</p>
+    <div v-if="msg && !authModal.visible" class="msg" :class="{'auth-success-toast': isAuthSuccessMsg(msg)}" :role="isAuthSuccessMsg(msg) ? 'status' : (!user && loginHint ? 'alert' : undefined)">{{ msg }}<button v-if="msgAction && msg === msgAction.text" class="ghost msg-action" @click="msgAction.run()">查看我报名的活动</button><button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
     <div v-if="withdrawNotice" class="msg withdraw-notice" aria-live="polite">
-      <b>{{ withdrawNotice.text }}</b><span v-if="!withdrawNoticeBusy">手抖点错了？</span>
-      <button class="primary" :disabled="signupLocked" @click="resignupFromNotice"><b>{{ withdrawNoticeBusy ? '正在报名…' : '点这里重新报名' }}</b></button>
+      <b>{{ withdrawNoticeBusy ? (signupPending ? '等待确认…' : '正在报名…') : withdrawNotice.text }}</b>
+      <span v-if="!withdrawNoticeBusy">随时可以</span><button v-show="!withdrawNoticeBusy" class="link-btn" :disabled="signupLocked" @click="resignupFromNotice">重新报名</button><button type="button" class="msg-close" @click="withdrawNotice = null" aria-label="关闭退出提示">×</button>
     </div>
 
     <section v-if="!user && view!=='recovery' && view!=='register'" class="login-page">
       <div class="login-main">
-      <div class="hero-banner"><img src="/img/hero.webp" alt="找个搭子：一起打球、玩桌游、学习" /></div>
+      <div class="hero-banner"><img src="/img/hero.webp?v=20261128-f5" alt="找个搭子：一起打球、玩桌游、学习" /></div>
       <h2 class="login-welcome">欢迎来到找个搭子</h2>
       <div class="card login auth-card">
       <h3>登录</h3>
@@ -80,7 +81,7 @@
           <option value="demo05">同学5（桌游候补）</option>
         </select>
         <button type="button" class="ghost" @click="quick(quickAccount)">以该身份进入（演示）</button>
-        <p class="hint">演示账号一键进入，无需输入密码，也可注册新账号。</p>
+        <p class="hint">演示账号一键进入，无需输入密码。</p>
       </details>
       <template v-if="isCapacitor">
       <label class="field-label" for="login-apibase">后端地址（仅手机 App 用）</label>
@@ -94,11 +95,16 @@
       <aside class="card login-hall-aside" aria-labelledby="login-hall-title">
         <h3 id="login-hall-title">当前大厅活动</h3>
         <p class="meta login-sub">先睹为快：以下是大厅活动一览，登录后可查看详情、报名参加</p>
+        <label class="login-preview-filter" for="login-preview-category">类别
+          <select id="login-preview-category" v-model="loginPreviewCategory" aria-label="预览活动类别">
+            <option value="">全部类别</option><option v-for="c in activityCategories" :key="c">{{ c }}</option>
+          </select>
+        </label>
         <div class="login-hall-summary">
           <PagedList name="login-preview" label="大厅活动预览" :items="loginHall" :page-size="10" :page-info="listPageInfo['login-preview']" :request="api" :path="'/activities?' + pageQuerySize(10)" :session="token" :reset-key="listEpoch.login" :scroll-on-page="false" @rendered="resetLoginPreviewScroll" :map-items="rows => hallOrder(rows.filter(a => a.status !== 'CANCELLED'))" v-slot="{ pageItems }">
           <div ref="loginPreviewItems" class="login-preview-items">
-          <p v-for="a in pageItems" :key="'login-hall-' + a.id">{{ a.title }} 正式 {{ a.formal_count }}/{{ a.capacity }}<span v-if="a.start_time"> · {{ fmtWeekdayHM(a.start_time) }}</span><span v-if="a.status === 'ENDED'"> · 已结束</span><span v-else-if="isFull(a)"> · 已满员</span><span v-else-if="deadlinePassed(a)"> · 已截止</span></p>
-          <p v-if="!pageItems.length" class="hint login-preview-empty">{{ loginPreviewEmptyText }}</p>
+          <p v-for="a in filterLoginPreview(pageItems)" :key="'login-hall-' + a.id">{{ a.title }} <span class="login-preview-category">{{ a.category }}</span> · {{ campusLabel(a.location) || '校区未注明' }} · 已报名 {{ a.formal_count }}/{{ a.capacity }}<span v-if="a.start_time"> · {{ fmtWeekdayHM(a.start_time) }}</span><span v-if="a.status === 'ENDED'"> · 已结束</span><span v-else-if="isFull(a)"> · 已满员</span><span v-else-if="deadlinePassed(a)"> · 已截止</span></p>
+          <p v-if="!filterLoginPreview(pageItems).length" class="hint login-preview-empty">{{ loginPreviewEmptyText }}</p>
           </div>
           </PagedList>
         </div>
@@ -141,7 +147,7 @@
         </form>
         <div class="auth-switch-row">已有账号？<button type="button" class="link-btn" @click="goAuth('login')">去登录</button></div>
       </div>
-      <p class="hint">账号可自定（建议用学号），没有学号也可以注册。</p>
+      <p class="hint">账号可自定，建议用不易猜到的自定账号，无需使用学号。</p>
     </section>
 
     <RestrictedAccount v-if="user?.restricted && view === 'restricted'" :api="api" :format-time="fmtWeek" @recovery="go('recovery')" @restored="restoreOrdinarySession" @logout="logout" />
@@ -193,9 +199,15 @@
     </section>
 
     <section v-if="user && view==='hall'">
-      <div v-if="!searchNoResult" class="hero-banner hall-hero"><img src="/img/hero.webp" alt="找个搭子：一起打球、玩桌游、学习" /></div>
+      <p v-if="hallCached" class="hall-cache-notice hint" role="status">离线缓存，可能不是最新；仅供浏览，报名、退出等操作暂不可用。</p>
+      <div class="hall-publish-wrap"><button type="button" class="ghost hall-publish" @click="go('publish')">发布活动</button></div>
+      <div class="card hall-search-mobile">
+        <label class="field-label" for="hall-mobile-search">搜索活动</label>
+        <input id="hall-mobile-search" v-model="q" aria-label="搜索活动" placeholder="搜索名称、介绍、条件或地点" />
+      </div>
+      <div v-if="!searchNoResult" class="hero-banner hall-hero"><img src="/img/hero.webp?v=20261128-f5" alt="找个搭子：一起打球、玩桌游、学习" /></div>
       <div class="card hall-tools">
-        <input v-model="q" aria-label="搜索活动" placeholder="试试搜：羽毛球、自习" />
+        <input class="hall-search-desktop" v-model="q" aria-label="搜索活动" placeholder="试试搜：羽毛球、自习" />
         <!-- 2026-11-22：原「时间段」单下拉拆为「日期 × 时段（按开始时刻）」两维，标签可见；两维 AND 组合。 -->
         <label class="hall-filter">
           <span class="hall-filter-label">日期</span>
@@ -222,6 +234,10 @@
         <label class="hall-seat-filter"><input v-model="onlyHasSeats" type="checkbox" />还有名额</label>
         <button class="ghost" :disabled="hallLoading" @click="loadHall">刷新活动大厅</button>
       </div>
+      <div class="hall-category-chips" role="group" aria-label="活动类别快捷筛选">
+        <button type="button" :aria-pressed="category === ''" @click="selectHallCategory('')">全部</button>
+        <button v-for="c in activityCategories" :key="c" type="button" :aria-pressed="category === c" @click="selectHallCategory(c)">{{ c }}</button>
+      </div>
       <!-- G07：搜索补拉剩余分页期间给轻量提示，避免被误读成「没有结果」。 -->
       <p v-if="hallSearchBusy" class="hint" role="status">正在搜索全部活动…</p>
       <div v-if="hallLoading" class="card skeleton" aria-busy="true">
@@ -237,7 +253,8 @@
         <button v-if="nightHint" type="button" class="ghost" @click="timeSlot = '晚上 21–24 点'">{{ nightHint }}</button>
         <!-- 任务 9（2026-11-18）：搜索 0 结果时给出按类别浏览的出路。 -->
         <p v-if="q.trim()" class="hint">没有含该词的活动，试试按类别浏览：<button class="link-btn" @click="browseCategory('羽毛球')">羽毛球</button> / <button class="link-btn" @click="browseCategory('桌游')">桌游</button> / <button class="link-btn" @click="browseCategory('学习组')">学习组</button> / <button class="link-btn" @click="browseCategory('其他')">其他</button></p>
-        <div v-if="!q.trim()" class="card-cover"><img src="/img/hero.webp" alt="" /></div>
+        <button v-if="q.trim()" type="button" class="ghost" @click="browseAllStudyGroups">看看全部学习组</button>
+        <div v-if="!q.trim()" class="card-cover"><img src="/img/hero.webp?v=20261128-f5" alt="" /></div>
         <div v-if="searchSuggestion" class="search-suggestion">
           <p>没有完全匹配的，看看这个？</p>
           <p class="search-suggestion-title">{{ searchSuggestion.title }}</p>
@@ -255,15 +272,19 @@
           <div class="card-body">
             <div class="card-head">
               <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="startsTodayUpcoming(a)" class="badge badge-accent">今天就能去</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="statusLabel(a)" class="badge badge-full">{{ statusLabel(a) }}</span></button></h3>
-              <span class="cap-ring-wrap" role="img" :aria-label="'正式 ' + a.formal_count + '/' + a.capacity + ' 人'">
+              <span class="cap-ring-wrap" role="img" :aria-label="'已报名 ' + a.formal_count + '/' + a.capacity + ' 人'">
                 <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" aria-hidden="true"></canvas>
                 <span class="cap-ring-number" aria-hidden="true">{{ a.formal_count }}/{{ a.capacity }}</span>
               </span>
             </div>
+            <div class="hall-card-labels">
+              <span class="badge hall-category-badge">{{ a.category }}</span>
+              <span v-if="campusLabel(a.location)" class="badge hall-campus-badge">{{ campusLabel(a.location) }}</span>
+            </div>
+            <p class="meta hall-location">地点：{{ a.location }}</p>
             <p class="hall-tags">
-              <span class="badge">{{ a.category }}</span><span class="badge">{{ a.location }}</span>
-              <span v-if="isFull(a) && (a.reserved_count ?? 0) > 0" class="badge badge-big">已占满（正式 {{ a.formal_count }} + 预留 {{ a.reserved_count }}）</span>
-              <span v-else class="badge badge-big">正式 {{ a.formal_count }}/{{ a.capacity }}</span>
+              <span class="badge badge-big hall-seat-count">已报名 {{ a.formal_count }}/{{ a.capacity }}</span>
+              <span v-if="(a.reserved_count ?? 0) > 0" class="badge">预留 {{ a.reserved_count }}</span>
               <span v-if="(a.waiting_count ?? 0) > 0" class="badge">候补 {{ a.waiting_count }} 人</span>
             </p>
             <p class="meta card-meta"><span class="nowrap">报名截止：{{ deadlineHumanPoint(a) }}</span>　<span class="nowrap">{{ deadlineCountdown(a) }}</span>　<span v-if="deadlineIsToday(a) || deadlineIsTomorrow(a)" class="badge badge-accent">{{ deadlineBadgeText(a) }}</span><span v-if="deadlineGapText(a)" class="nowrap deadline-gap">　{{ deadlineGapText(a) }}</span></p>
@@ -286,15 +307,19 @@
             <div class="card-body">
               <div class="card-head">
                 <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="startsTodayUpcoming(a)" class="badge badge-accent">今天就能去</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="statusLabel(a)" class="badge badge-full">{{ statusLabel(a) }}</span></button></h3>
-                <span class="cap-ring-wrap" role="img" :aria-label="'正式 ' + a.formal_count + '/' + a.capacity + ' 人'">
+                <span class="cap-ring-wrap" role="img" :aria-label="'已报名 ' + a.formal_count + '/' + a.capacity + ' 人'">
                 <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" aria-hidden="true"></canvas>
                 <span class="cap-ring-number" aria-hidden="true">{{ a.formal_count }}/{{ a.capacity }}</span>
               </span>
               </div>
+              <div class="hall-card-labels">
+                <span class="badge hall-category-badge">{{ a.category }}</span>
+                <span v-if="campusLabel(a.location)" class="badge hall-campus-badge">{{ campusLabel(a.location) }}</span>
+              </div>
+              <p class="meta hall-location">地点：{{ a.location }}</p>
               <p class="hall-tags">
-                <span class="badge">{{ a.category }}</span><span class="badge">{{ a.location }}</span>
-                <span v-if="isFull(a) && (a.reserved_count ?? 0) > 0" class="badge badge-big">已占满（正式 {{ a.formal_count }} + 预留 {{ a.reserved_count }}）</span>
-                <span v-else class="badge badge-big">正式 {{ a.formal_count }}/{{ a.capacity }}</span>
+                <span class="badge badge-big hall-seat-count">已报名 {{ a.formal_count }}/{{ a.capacity }}</span>
+                <span v-if="(a.reserved_count ?? 0) > 0" class="badge">预留 {{ a.reserved_count }}</span>
                 <span v-if="(a.waiting_count ?? 0) > 0" class="badge">候补 {{ a.waiting_count }} 人</span>
               </p>
               <p class="meta card-meta"><span class="nowrap">报名截止：{{ deadlineHumanPoint(a) }}</span>　<span class="nowrap">{{ deadlineCountdown(a) }}</span>　<span v-if="deadlineIsToday(a) || deadlineIsTomorrow(a)" class="badge badge-accent">{{ deadlineBadgeText(a) }}</span><span v-if="deadlineGapText(a)" class="nowrap deadline-gap">　{{ deadlineGapText(a) }}</span></p>
@@ -320,6 +345,12 @@
         <div class="card-head">
           <h3>详情：{{ detail.title }} <span class="activity-no">#{{ detail.activity_id || detail.id }}</span> <span v-if="detail.category" class="badge">{{ detail.category }}</span> <span v-if="statusLabel(detail)" class="badge badge-full">{{ statusLabel(detail) }}</span></h3>
         </div>
+        <!-- detail-20261129-facts：首屏摘要复用原有起止时间、地点，不新增业务字段。 -->
+        <div class="detail-key-facts" aria-label="活动时间与地点">
+          <p class="info-line" data-detail-fact="time"><span class="info-label">时间</span><b><span class="nowrap">{{ fmtWeek(detail.start_time) }}</span> – <span class="nowrap">{{ fmtWeek(detail.end_time) }}</span></b></p>
+          <p class="info-line" data-detail-fact="location"><span class="info-label">地点</span><b>{{ detail.location }}</b></p>
+          <p v-if="detailEndsLate(detail)" class="hint detail-late-reminder" data-detail-late>结束较晚，请留意返程时间与安全。</p>
+        </div>
         <!-- 2026-11-17：行动卡——状态、名额、截止倒计时与主操作收进同一区域（设计说明书 §6.4.1） -->
         <div class="signup-card" aria-label="活动报名概览">
           <div class="signup-summary">
@@ -337,25 +368,26 @@
             <div class="signup-summary-item signup-summary-capacity" data-signup-section="capacity">
               <span class="signup-label">名额</span>
               <div class="signup-cap-summary">
-                <span v-if="detail.formal !== undefined && detail.formal !== null && detail.capacity" class="cap-ring-wrap cap-ring-wrap-lg" role="img" :aria-label="'还剩 ' + remainingSeats(detail) + ' 个名额'">
+                <span v-if="detail.status !== 'ENDED' && detail.formal !== undefined && detail.formal !== null && detail.capacity" class="cap-ring-wrap cap-ring-wrap-lg" role="img" :aria-label="'还剩 ' + remainingSeats(detail) + ' 个名额'">
                   <canvas class="cap-ring cap-ring-lg" width="144" height="144"
                     :data-formal="detail.formal" :data-cap="detail.capacity" :data-remaining="remainingSeats(detail)"
                     aria-hidden="true"></canvas>
                   <span class="cap-ring-number" aria-hidden="true">{{ remainingSeats(detail) }}</span>
                 </span>
                 <div class="signup-cap-text">
-                  <p v-if="!(detail.status === 'ENDED' && (detail.my_status === 'FORMAL' || detail.my_status === 'WAITING'))" class="signup-cap-num">
+                  <p v-if="detail.status === 'ENDED'" class="signup-cap-ended">活动已结束</p>
+                  <p v-else class="signup-cap-num">
                     <span v-if="scarceSeats(detail)" class="badge badge-accent">仅剩 {{ remainingSeats(detail) }} 个名额</span>
                     <span v-else>还剩 {{ remainingSeats(detail) }} 个名额</span>
                   </p>
-                  <p v-else class="signup-cap-record">本次活动共 {{ detail.formal ?? 0 }} 人参加</p>
                   <p class="signup-cap-sub">正式 {{ detail.formal ?? 0 }} / 容量 {{ detail.capacity ?? 0 }} · 候补 {{ detail.waiting ?? 0 }} 人</p>
                 </div>
               </div>
             </div>
             <div class="signup-summary-item signup-summary-membership" data-signup-section="membership">
               <span class="signup-label">本人报名状态</span>
-              <strong v-if="detailActionState === 'signup'" class="signup-summary-value">尚未报名</strong>
+              <strong v-if="detail.my_status === 'EXPIRED'" class="signup-summary-value signup-result-value">{{ detail.result_note || '已过期，未获得名额' }}</strong>
+              <strong v-else-if="detailActionState === 'signup'" class="signup-summary-value">尚未报名</strong>
               <strong v-else-if="detailActionState === 'formal'" class="signup-summary-value">✓ 已报名</strong>
               <strong v-else-if="detailActionState === 'waiting'" class="signup-summary-value">候补中</strong>
               <strong v-else-if="detailActionState === 'invited'" class="signup-summary-value">待确认</strong>
@@ -369,7 +401,7 @@
               <!-- 态 1/2/3：未报名且可报名（报名 / 加入候补；组织者报名占正式名额） -->
               <template v-if="detailActionState === 'signup'">
                 <div class="signup-actions">
-                  <button class="primary" :disabled="signupPending || signupBusy || resignupBusy" :aria-busy="signupPending || signupBusy || resignupBusy" @click="requestSignup(detail)">{{ signupPending ? '报名中…' : signupBusy ? '提交中…' : resignupBusy ? '正在报名…' : (joinsQueue(detail) ? '加入候补' : '报名') }}</button>
+                  <button class="primary" :disabled="signupPending || signupBusy || resignupBusy" :aria-busy="signupPending || signupBusy || resignupBusy" @click="requestSignup(detail)">{{ joinsQueue(detail) && (signupPending || signupBusy || resignupBusy) ? '加入候补中…' : signupPending ? '等待确认…' : (signupBusy || resignupBusy) ? '报名中…' : (joinsQueue(detail) ? '加入候补' : '报名') }}</button>
                 </div>
                 <p v-if="detail.roster" class="signup-hint">组织者报名将占用一个正式名额。</p>
                 <p v-else-if="joinsQueue(detail)" class="signup-hint">{{ isFull(detail) ? '名额已满' : '已有候补队列，空缺按原队列顺序递补' }}，加入候补后按报名顺序排队；收到递补邀请后请在 2 分钟内确认，超时顺延给下一位。</p>
@@ -429,7 +461,7 @@
         <p v-if="signupError" class="field-hint warn-hint" role="alert">{{ signupError }} <button v-if="detailActionState === 'signup'" class="ghost" :disabled="signupLocked" @click="retrySignup">重试</button></p>
         <div v-if="detailReadError || membershipNotice" class="load-error" role="status"><p>{{ detailReadError || membershipNotice.text }}</p><button class="ghost" :disabled="detailRefreshing" @click="refreshCurrentDetail(detail.activity_id || detail.id)">重新查询状态</button></div>
         <details v-if="user && detail.participation_id" :key="'history-' + detail.participation_id" class="participation-history term-help" :open="partHistory.open" @toggle="togglePartHistory">
-          <summary>我的参与记录</summary>
+          <summary>我的参与记录 <span class="hint">仅自己可见</span></summary>
           <p class="hint">以下为历史事件，当前状态以本页状态区为准。</p>
           <p v-if="partHistory.loading" role="status">正在读取参与记录…</p>
           <div v-else-if="partHistory.error" role="alert"><p>{{ partHistory.error }}</p><button type="button" class="ghost" @click="loadPartHistory">重试读取记录</button></div>
@@ -447,7 +479,7 @@
         <p v-if="detail.description" class="info-line"><span class="info-label">介绍</span>{{ detail.description }}</p>
         <p v-if="detail.conditions" class="info-line"><span class="info-label">条件</span>{{ detail.conditions }}</p>
         <!-- 任务 13（2026-11-20）：条件行下的通用兜底指引，不针对具体活动类型写死。 -->
-        <p v-if="hasRealConditions(detail)" class="hint condition-fallback">装备、水平等拿不准的，可在下方留言问组织者（仅组织者可见）。</p>
+        <p v-if="!detail.roster && hasRealConditions(detail)" class="hint condition-fallback">装备、水平等拿不准的，可在下方留言问组织者（仅组织者可见）。</p>
         <p class="info-line"><span class="info-label">时间</span><b><span class="nowrap">{{ fmtWeek(detail.start_time) }}</span> – <span class="nowrap">{{ fmtWeek(detail.end_time) }}</span></b><span v-if="durationText(detail)">　{{ durationText(detail) }}</span></p>
         <p class="info-line"><span class="info-label">形式</span><b>单次活动</b></p>
         <p class="info-line"><span class="info-label">地点</span><b>{{ detail.location }}</b></p>
@@ -637,7 +669,7 @@
           <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(o.id)">{{ o.title }} <span class="activity-no">#{{ o.id }}</span></button></h3>
           <p>
             <span class="badge">{{ o.category }}</span><span class="badge">{{ o.location }}</span>
-            <span class="badge badge-big">正式 {{ o.formal_count }}/{{ o.capacity }}</span>
+            <span class="badge badge-big">已报名 {{ o.formal_count }}/{{ o.capacity }}</span>
             <span v-if="(o.reserved_count ?? 0) > 0" class="badge">预留 {{ o.reserved_count }}</span><span v-if="(o.waiting_count ?? 0) > 0" class="badge">候补 {{ o.waiting_count }} 人</span>
           </p>
           <p class="meta card-meta"><span class="nowrap">报名截止：{{ fmtWeek(o.deadline) }}</span>　<span class="nowrap">开始：{{ fmtWeek(o.start_time) }}<span v-if="o.end_time">–{{ fmtHM(o.end_time) }}</span></span>　状态：{{ statusLabel(o) || (isFull(o) ? '已满员' : '报名中') }}</p>
@@ -1180,7 +1212,7 @@
       </fieldset>
       <fieldset class="publish-group">
         <legend>时间、地点与人数</legend>
-      <label>地点 <input id="publish-location" v-model="form.location" :aria-invalid="!!publishErrors.location" :aria-describedby="publishErrors.location ? 'publish-location-error' : undefined" placeholder="如：江安校区体育馆三楼，提前 10 分钟在一楼大厅集合；拼车请写清出发地和目的地，如：春熙路出发 → 江安校区南门" @input="publishErrors.location = ''" /><span id="publish-location-error" v-if="publishErrors.location" class="field-hint warn-hint" role="alert">{{ publishErrors.location }}</span></label><span class="field-hint">必填，最多 100 字；先写校区，再写场馆与楼层、集合点</span><details class="field-examples"><summary>查看例子</summary><p class="field-hint">请先写校区（望江/华西/江安/眉山/其他），再写场馆与楼层；如有电梯/坡道请写明，如：江安校区体育馆三楼，有电梯。拼车请写清出发地和目的地，如：市中心春熙路出发 → 江安校区南门。拼单请写取餐点，如：江安校区六舍楼下取餐点。球场等多片场地的请写清场地号与集合点，如：江安校区体育馆三楼 3 号场门口集合。</p></details>
+      <label>地点 <input id="publish-location" v-model="form.location" :aria-invalid="!!publishErrors.location" :aria-describedby="publishErrors.location ? 'publish-location-error' : undefined" placeholder="如：江安校区体育馆三楼，有电梯，提前 10 分钟在一楼大厅集合；拼车请写清出发地和目的地，如：春熙路出发 → 江安校区南门" @input="publishErrors.location = ''" /><span id="publish-location-error" v-if="publishErrors.location" class="field-hint warn-hint" role="alert">{{ publishErrors.location }}</span></label><span class="field-hint">必填，最多 100 字；先写校区，再写场馆与楼层、集合点</span><details class="field-examples"><summary>查看例子</summary><p class="field-hint">请先写校区（望江/华西/江安/眉山/其他），再写场馆与楼层；如有电梯/坡道请写明，如：江安校区体育馆三楼，有电梯。拼车请写清出发地和目的地，如：市中心春熙路出发 → 江安校区南门。拼单请写取餐点，如：江安校区六舍楼下取餐点。球场等多片场地的请写清场地号与集合点，如：江安校区体育馆三楼 3 号场门口集合。</p></details>
       <label>人数上限 <input id="publish-capacity" v-model.number="form.capacity" :aria-invalid="!!publishErrors.capacity" :aria-describedby="publishErrors.capacity ? 'publish-capacity-error' : undefined" type="number" min="1" max="100" @input="publishErrors.capacity = ''" /><span id="publish-capacity-error" v-if="publishErrors.capacity" class="field-hint warn-hint" role="alert">{{ publishErrors.capacity }}</span><span class="field-hint">范围 1–100 人；请按实际需要改人数，默认 4 人（含组织者自己）</span></label>
       <label class="field-label" for="publish-deadline">报名截止（必填）</label>
       <div class="dt-row"><input id="publish-deadline" v-model="form.deadline" :aria-invalid="!!dtErrors.deadline" :aria-describedby="dtErrors.deadline ? 'publish-deadline-error' : undefined" :placeholder="'如：' + todayStr + ' 21:00'" @blur="onDTBlur('deadline')" @input="onDTInput('deadline')" /><button class="ghost picker-btn" type="button" @click="openPicker('form','deadline')">📅 选择</button></div>
@@ -1201,8 +1233,8 @@
       </fieldset>
       <fieldset class="publish-group">
         <legend>活动介绍</legend>
-      <label>介绍 <textarea id="publish-description" v-model="form.description" :aria-invalid="!!publishErrors.description" :aria-describedby="publishErrors.description ? 'publish-description-error' : undefined" rows="3" @input="publishErrors.description = ''" placeholder="如：一起自习，互相监督、互不打扰；活动均为单次，想找固定搭子请写明频率，如：每周三晚固定；轮换玩法请写明本期玩什么，如：本周玩《长夜将明》"></textarea><span id="publish-description-error" v-if="publishErrors.description" class="field-hint warn-hint" role="alert">{{ publishErrors.description }}</span><span class="field-hint">选填，最多 2000 字</span><span class="field-hint warn-hint">介绍是公开的，请勿填写微信号、手机号等联系方式</span></label>
-      <label>参与条件 <textarea id="publish-conditions" v-model="form.conditions" :aria-invalid="!!publishErrors.conditions" :aria-describedby="publishErrors.conditions ? 'publish-conditions-error' : undefined" rows="3" @input="publishErrors.conditions = ''" placeholder="如：水平不限，免费参加；没有球拍可提前说一声；新手友好，有人带，主持人会先教规则，零基础可来；费用请写明，如：AA 场地费 10 元；招募队友请写明水平、每周投入与合作期限，如：招募建模队友，要求会 Python，每周投入 8 小时以上，合作到国赛结束；夜间活动请写明灯光与结伴情况，如：全程路灯明亮，请穿亮色衣服"></textarea><span id="publish-conditions-error" v-if="publishErrors.conditions" class="field-hint warn-hint" role="alert">{{ publishErrors.conditions }}</span><span class="field-hint">选填，最多 500 字</span><span class="field-hint warn-hint">参与条件是公开的，请勿填写微信号、手机号等联系方式</span></label>
+      <label>介绍 <textarea id="publish-description" v-model="form.description" :aria-invalid="!!publishErrors.description" :aria-describedby="publishErrors.description ? 'publish-description-error' : undefined" rows="3" @input="publishErrors.description = ''" placeholder="如：一起自习，互相监督、互不打扰；学习组如：高数自习，安静刷题，图书馆三楼大厅集合（科目/自习或讨论/集合点）；主题关键词：考研/四六级/自习；活动均为单次，想找固定搭子请写明频率，如：每周三晚固定；轮换玩法请写明本期玩什么，如：本周玩《长夜将明》；想认识同好请写明面向人群，如：欢迎新手、想认识羽毛球爱好者"></textarea><span id="publish-description-error" v-if="publishErrors.description" class="field-hint warn-hint" role="alert">{{ publishErrors.description }}</span><span class="field-hint">选填，最多 2000 字</span><span class="field-hint warn-hint">介绍是公开的，请勿填写微信号、手机号等联系方式</span></label>
+      <label>参与条件 <textarea id="publish-conditions" v-model="form.conditions" :aria-invalid="!!publishErrors.conditions" :aria-describedby="publishErrors.conditions ? 'publish-conditions-error' : undefined" rows="3" @input="publishErrors.conditions = ''" placeholder="如：水平不限，免费参加；没有球拍可提前说一声；新手友好，有人带，主持人会先教规则，零基础可来；费用请写明，如：AA 场地费 10 元；招募队友请写明水平、每周投入与合作期限，如：招募建模队友，要求会 Python，每周投入 8 小时以上，合作到国赛结束；夜间活动请写明灯光与结伴情况，如：全程路灯明亮，请穿亮色衣服；无障碍信息请写明：有无电梯/坡道、一楼集合点等。"></textarea><span id="publish-conditions-error" v-if="publishErrors.conditions" class="field-hint warn-hint" role="alert">{{ publishErrors.conditions }}</span><span class="field-hint">选填，最多 500 字</span><span class="field-hint warn-hint">参与条件是公开的，请勿填写微信号、手机号等联系方式</span></label>
       </fieldset>
       <div class="publish-actions">
         <button class="primary" :disabled="publishBusy" @click="publish">{{ publishBusy ? '提交中…' : '发布' }}</button>
@@ -1264,6 +1296,7 @@ import PagedList from './components/PagedList.vue'
 import PaginationControls from './components/PaginationControls.vue'
 import SectionNav from './components/SectionNav.vue'
 import RestrictedAccount from './components/RestrictedAccount.vue'
+import { readIdentity, saveIdentity, clearIdentity, readHall, saveHall } from './readonlyCache.js'
 // 应用版本号：与 backend/pom.xml、frontend/package.json 三处同步维护（规则见仓库根 CHANGELOG.md）。
 const APP_VERSION = '1.2.0'
 // ICP 备案号只在已备案的腾讯云域名/IP 上悬挂；微软云（海外）等其他入口不显示
@@ -1332,12 +1365,17 @@ const signupLocked = computed(() => signupPending.value || signupBusy.value || r
 // 任务 7（2026-11-21）：重报握手把 busy 从 resignupBusy 交给 signupPending（条件确认框
 // 打开期间后者为 true）。提示条只认 resignupBusy 会在弹框期间回退成「点这里重新报名」；
 // 呈现层合并两者，请求/确认状态机保持不变。
-const withdrawNoticeBusy = computed(() => resignupBusy.value || signupPending.value)
+const withdrawNoticeBusy = computed(() => resignupBusy.value || signupPending.value || signupBusy.value)
 // 2026-11-20 任务 2：「还有名额」开关（纯前端过滤，默认关）。
 const onlyHasSeats = ref(false)
 const publishBusy = ref(false)
-const user = ref(null)
 const token = ref(localStorage.getItem('token') || '')
+const user = ref(token.value ? (readIdentity(localStorage.getItem('apiBase') || '') || { id: null, nickname: '已登录用户', account: '' }) : null)
+const sessionSynced = ref(false), sessionSyncFailed = ref(false)
+const sessionExpiredNotice = ref('')
+const networkOnline = ref(navigator.onLine)
+const hallCached = ref(false)
+const writesUnavailable = computed(() => !networkOnline.value || (token.value && (!sessionSynced.value || hallCached.value)))
 const account = ref(''), password = ref(''), nickname = ref('')
 const msg = ref('')
 // 2026-11-19 靶子 B：接受递补成功后横幅内嵌的入口（只由 accept() 成功分支设置）。
@@ -1366,12 +1404,6 @@ const authModalCard = ref(null)
 const authModalConfirmBtn = ref(null)
 // 打开浮层前记录触发元素，关闭时（无 focusAfter 的路径）把焦点还回去。
 let authModalTrigger = null
-// 仅登录成功启用自动关闭；替换/关闭浮层与卸载时统一取消。
-let authModalTimer = null
-function clearAuthModalTimer() {
-  if (authModalTimer !== null) clearTimeout(authModalTimer)
-  authModalTimer = null
-}
 const hall = ref([]), detail = ref(null), mine = ref([]), organized = ref([]), notifs = ref([]), unread = ref(0)
 // 任务 6（2026-11-19）：通知总条数（后端 /notifications 的 total），页签与顶部计数统一用它。
 const notifTotal = ref(0)
@@ -1446,12 +1478,20 @@ const q = ref(''), category = ref(''), timeSlot = ref('')
 const dateFilter = ref(''), datePick = ref('')
 // 任务 2（2026-11-11）：登录页侧栏的大厅摘要（公开接口，未登录也能看）。
 const loginHall = ref([])
+const activityCategories = ['羽毛球', '桌游', '学习组', '其他']
+const loginPreviewCategory = ref('')
+// 仅过滤当前已展示的预览页，不扩大未登录数据范围，也不请求详情。
+function filterLoginPreview(items) {
+  return loginPreviewCategory.value ? items.filter(a => a.category === loginPreviewCategory.value) : items
+}
 // 修复项 5（2026-11-22）：侧栏预览的空态/失败态只影响呈现，不改数据与接口。
 const loginHallError = ref(false)
 const loginPreviewItems = ref(null)
 const loginPreviewEmptyText = computed(() => loginHallError.value
   ? '大厅活动暂时无法读取，登录后可在大厅查看。'
-  : (listPageInfo.value['login-preview'] ? '大厅暂无活动，登录后可稍后再来看看。' : '正在读取大厅活动…'))
+  : (listPageInfo.value['login-preview']
+    ? (loginPreviewCategory.value ? `当前预览页筛选（「${loginPreviewCategory.value}」分类）下暂无活动，换个条件或翻页试试` : '大厅暂无活动，登录后可稍后再来看看。')
+    : '正在读取大厅活动…'))
 // 翻页后把侧栏内部列表回到顶部；页面本身不因分页控件而跳动（scroll-on-page=false）。
 function resetLoginPreviewScroll() {
   if (loginPreviewItems.value) loginPreviewItems.value.scrollTop = 0
@@ -1465,7 +1505,7 @@ const darkMode = ref(localStorage.getItem('theme')
 const demoMode = ref(localStorage.getItem('demoMode') === '1')
 // 任务 3：已展开的通知折叠组（key 含类型，见 groupedNotifs）。
 const expandedGroups = ref(new Set())
-// 任务 19：退出后的明显提示条（带重新报名入口），15 秒后自动消失。
+// 任务 19：退出后的明显提示条（带重新报名入口），5 秒后自动消失。
 const withdrawNotice = ref(null)
 // 任务 7：组织者名单视图的数据与错误。
 const rosterActivity = ref(null), rosterError = ref('')
@@ -1552,13 +1592,8 @@ let tickTimer = null
 // 任务 1（2026-11-14）：提示条自动消失按实例 id 比对，避免旧定时器清掉同文案的新提示。
 let msgSeq = 0
 function showMsg(text, ms = 5000) {
+  if (sessionExpiredNotice.value && !token.value) { msg.value = sessionExpiredNotice.value; return }
   const id = ++msgSeq
-  // 只替换直接登录的成功呈现；注册复用 login() 时仍保留原注册成功横幅。
-  if (text === '登录成功' && view.value !== 'register') {
-    msg.value = ''
-    showAuthModal('提示', text, null, { confirmLabel: '确定', autoCloseMs: 3000 })
-    return
-  }
   msg.value = text
   // 只有当前 msg 仍是本条文案时才清空：避免旧定时器误删期间直接赋值设置的报错。
   if (ms) setTimeout(() => { if (msgSeq === id && msg.value === text) msg.value = '' }, ms)
@@ -1705,12 +1740,22 @@ function unwrapEnvelope(j, r) {
   return data
 }
 async function api(path, method = 'GET', body, opts = {}) {
+  if (method !== 'GET' && method !== 'HEAD' && writesUnavailable.value && path !== '/login') {
+    requireLiveConnection()
+    throw apiFail('当前离线或同步未完成，操作暂不可用，请联网并同步后再试', 'OFFLINE_READ_ONLY', null, 400)
+  }
+  const requestToken = token.value
+  if (requestToken && !['GET', 'HEAD'].includes(method) && path !== '/login') {
+    if (!await ensureFreshSession(requestToken)) throw apiFail('登录状态暂无法核验，请联网后重试', 'SESSION_CHECK_FAILED', null, 503)
+    if (requestToken !== token.value) throw apiFail('登录已失效，请重新登录后重试', 'UNAUTHORIZED', null, 401)
+  }
   const root = (apiBase.value.trim().replace(/\/$/, '') || '') + '/api/v1'
   const h = headers()
   // 写操作带幂等键；同一逻辑操作重试时复用调用方传入的 key。
   if (method !== 'GET' && method !== 'HEAD') h['Idempotency-Key'] = opts.idempotencyKey || newIdemKey()
   const r = await fetch(root + path, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) })
   const j = await r.json().catch(() => null)
+  if (r.status === 401 && path !== '/login') expireSession(requestToken, j?.message || j?.error?.message)
   return unwrapEnvelope(j, r)
 }
 // 分页响应兼容：主流形状 {items,total,has_more}，也兼容仍返回数组的旧接口。
@@ -1758,6 +1803,12 @@ function isConflict(e) {
 }
 function conflictText(e) {
   const d = e && e.data
+  const conflict = Array.isArray(d?.conflicts) ? d.conflicts[0] : null
+  if (conflict?.title && conflict.start_time && conflict.end_time) {
+    const end = String(conflict.start_time).slice(0, 10) === String(conflict.end_time).slice(0, 10)
+      ? fmtHM(conflict.end_time) : fmt(conflict.end_time)
+    return `与已报名的「${conflict.title}」（${fmt(conflict.start_time)}–${end}）时间重叠，请先退出该活动或调整时间。`
+  }
   return (d && (d.message || d.reason || d.detail)) || (e && e.message) || '当前状态已变化'
 }
 const CONFLICT_CANCELLED = Symbol('conflict-cancelled')
@@ -1872,6 +1923,32 @@ function parseShanghai(s) {
   const m = String(s).replace('T', ' ').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?/)
   if (!m) return NaN
   return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 8, +m[5], +(m[6] || 0))
+}
+// 2026-11-29 / 任务 16：东八区结束时间晚于 21:00 或跨日凌晨结束时提醒。
+function detailEndsLate(a) {
+  const readWallClock = value => {
+    if (typeof value !== 'string') return null
+    const text = value.trim()
+    const m = text.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:\+08:00|\+0800)?$/)
+    if (!m) return null
+    const y = +m[1], month = +m[2], day = +m[3]
+    const hour = +m[4], minute = +m[5], second = +(m[6] || 0)
+    if (y < 100 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null
+    // 后缀已限定为东八区；整秒解析后仅计入一次小数秒。
+    const at = parseShanghai(text.slice(0, 16) + ':' + (m[6] || '00'))
+    if (!Number.isFinite(at)) return null
+    const wall = new Date(at + 8 * 60 * 60 * 1000)
+    if (wall.getUTCFullYear() !== y || wall.getUTCMonth() !== month - 1 || wall.getUTCDate() !== day
+      || wall.getUTCHours() !== hour || wall.getUTCMinutes() !== minute || wall.getUTCSeconds() !== second) return null
+    return {
+      at: at + (m[7] ? Number('0.' + m[7]) * 1000 : 0),
+      lateBoundary: Date.UTC(y, month - 1, day, 21 - 8, 0, 0),
+      day: Date.UTC(y, month - 1, day), hour,
+    }
+  }
+  const start = readWallClock(a?.start_time), end = readWallClock(a?.end_time)
+  return !!start && !!end && end.at > start.at
+    && (end.at > end.lateBoundary || (end.day > start.day && end.hour < 6))
 }
 // 任务 7：详情持续时长（由起止时间算出，不新增字段）。
 function durationText(a) {
@@ -2223,7 +2300,7 @@ function deadlineHumanPoint(a) {
 function deadlineGapText(a) {
   if (!a || !a.deadline || !a.start_time) return ''
   const gap = parseShanghai(a.start_time) - parseShanghai(a.deadline)
-  if (!(gap > 0) || gap >= 24 * 3600000) return ''
+  if (!(gap > 0) || !Number.isFinite(gap)) return ''
   const mins = Math.floor(gap / 60000)
   if (mins < 1) return '比开始早不到 1 分钟'
   if (mins < 60) return `比开始早 ${mins} 分钟`
@@ -2255,6 +2332,21 @@ function campusOf(location) {
   if (loc.includes('江安')) return '江安'
   if (loc.includes('眉山')) return '眉山'
   return '其他'
+}
+// 校区仅从既有地点文本派生；未写明时不编造，多校区地点保留全部命中词。
+function campusLabel(location) {
+  return ['望江', '华西', '江安', '眉山'].filter(c => String(location || '').includes(c)).join(' / ')
+}
+function selectHallCategory(c) {
+  if (category.value === c) return
+  category.value = c
+  loadHall()
+}
+// 专用“全部学习组”入口清掉可能冲突的旧筛选，继续复用现有分页请求。
+function browseAllStudyGroups() {
+  q.value = ''; category.value = '学习组'; campus.value = ''
+  dateFilter.value = ''; datePick.value = ''; timeSlot.value = ''; onlyHasSeats.value = false
+  loadHall()
 }
 // 任务 5：登录页种子说明改实时数据（大厅已加载时取现况）。
 // 任务 13：区分「大厅确实无活动」与「当前筛选下无活动」。
@@ -2620,6 +2712,7 @@ function refreshStandaloneRoster() { return openRoster(rosterTargetId.value) }
 // 30 分钟窗口以组内最新一条（g.latest）为锚点，逻辑不变）。
 // 任务 13：fetch 失败等英文错误转中文提示。
 function friendlyErr(e) {
+  if (isConflict(e) && Array.isArray(e.data?.conflicts) && e.data.conflicts.length) return conflictText(e)
   const m = String((e && e.message) || e || '')
   if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '网络好像断了，请检查网络后重试'
   return m
@@ -2838,6 +2931,7 @@ function mapRegServerError(e) {
   return false
 }
 function goAuth(target) {
+  sessionExpiredNotice.value = ''
   password.value = ''
   regErrors.value = { account: '', nickname: '' }
   loginErrors.value = { account: '', password: '' }
@@ -2857,30 +2951,21 @@ function goAuth(target) {
     go('hall')
   }
 }
-// ===== 登录/注册反馈居中模态；只有直接登录成功使用 3 秒自动关闭变体 =====
+// ===== 登录/注册失败反馈与业务确认模态 =====
 function isAuthViewNow() { return !user.value && view.value !== 'recovery' }
-function showAuthModal(title, text, focusAfter = null, { confirmLabel = '', autoCloseMs = 0 } = {}) {
+function showAuthModal(title, text, focusAfter = null, { confirmLabel = '' } = {}) {
   if (!text) return
-  clearAuthModalTimer()
+  if (sessionExpiredNotice.value && !token.value) { msg.value = sessionExpiredNotice.value; return }
   authModalTrigger = (document.activeElement instanceof HTMLElement) ? document.activeElement : null
   authModal.value = { visible: true, title: title || '提示', text: String(text), focusAfter, confirmLabel, cancelLabel: '', onConfirm: null, onClose: null, confirmed: false }
-  // 短暂的成功反馈不切换滚动条，避免主界面横向位移；其余浮层维持原锁滚动行为。
-  if (!autoCloseMs) document.body.style.overflow = 'hidden'
+  document.body.style.overflow = 'hidden'
   nextTick(() => { if (authModalBtn.value) authModalBtn.value.focus() })
-  if (autoCloseMs) {
-    const modal = authModal.value
-    authModalTimer = setTimeout(() => {
-      authModalTimer = null
-      if (authModal.value === modal) closeAuthModal()
-    }, autoCloseMs)
-  }
 }
 // 2026-11-17：确认框变体（双按钮；焦点默认落在「取消」上，Esc / 遮罩关闭均视为取消）。
 // 2026-11-20 任务 1：showConfirmModal 增加可选 onClose——关闭（含 Esc / 遮罩 / 取消）
 // 时回调，用于清除报名按钮的即时加载态；其余调用点不传，行为不变。
 function showConfirmModal(title, text, { confirmLabel = '确认', cancelLabel = '取消', onConfirm = null, onClose = null, input = null, returnFocus = null } = {}) {
   if (!text) return
-  clearAuthModalTimer()
   authModalTrigger = returnFocus instanceof HTMLElement ? returnFocus : (document.activeElement instanceof HTMLElement ? document.activeElement : null)
   authModal.value = { visible: true, title: title || '请确认', text: String(text), focusAfter: null, confirmLabel, cancelLabel, onConfirm, onClose, input, confirmed: false }
   document.body.style.overflow = 'hidden'
@@ -2906,7 +2991,6 @@ function confirmAuthModal() {
   if (typeof fn === 'function') fn(inputValue)
 }
 function closeAuthModal() {
-  clearAuthModalTimer()
   if (!authModal.value.visible) return
   const f = authModal.value.focusAfter
   const onClose = authModal.value.onClose
@@ -2968,6 +3052,7 @@ function onDocKeydown(e) {
 }
 async function login() {
   if (loginBusy.value) return
+  sessionExpiredNotice.value = ''
   // 2026-11-17：登录只判空（不泄露账号是否存在），空则聚焦对应字段、不发请求。
   loginErrors.value = { account: account.value ? '' : '请输入账号', password: password.value ? '' : '请输入密码' }
   if (loginErrors.value.account || loginErrors.value.password) {
@@ -2979,6 +3064,8 @@ async function login() {
   try {
     const j = await api('/login', 'POST', { account: account.value, password: password.value })
     token.value = j.token; localStorage.setItem('token', j.token); user.value = j.user; showMsg('登录成功')
+    sessionSynced.value = true; sessionSyncFailed.value = false
+    saveIdentity(apiBase.value, j.user)
     loginHint.value = false
     // 任务 9：登录成功后清空密码框，避免明文口令留在页面上。
     password.value = ''
@@ -3005,7 +3092,7 @@ async function login() {
     // 任务 15（2026-11-13）：切到大厅并渲染完成后回到页顶，注册成功横幅才在视口内。
     await nextTick()
     window.scrollTo(0, 0)
-    // 仅登录成功反馈由 showMsg 呈现为 3 秒居中浮层；读取与跳转流程不变。
+    // 登录与注册成功反馈由 showMsg 呈现为自动消失的非阻塞提示；读取与跳转流程不变。
     loadHall(); loadNotif()
     if (view.value === 'my') { loadMy(); loadOrganized(); loadCredit(); loadMyGovernance() }
   } catch (e) {
@@ -3103,6 +3190,7 @@ async function saveProfile() {
 }
 async function register() {
   if (registerBusy.value) return
+  sessionExpiredNotice.value = ''
   registerBusy.value = true
   // 任务 3（2026-11-15）：注册失败不应留下「还没有账号？」的登录引导。
   loginHint.value = false
@@ -3139,7 +3227,7 @@ async function resignup(aid) {
   } catch (e) { await recoverMembershipFailure(e, c) }
   finally { if (!handedOff && c.token === token.value) resignupBusy.value = false }
 }
-async function submitResignup(aid, body) {
+async function submitResignup(aid, body, activity) {
   // 2026-11-20 任务 1：重新报名也加 busy 守卫，慢网下重复点只提交一次；
   // 提示条与「我的活动」按钮在 resignupBusy 期间置灰并显示「正在报名…」。
   if (resignupBusy.value) return
@@ -3166,7 +3254,7 @@ async function submitResignup(aid, body) {
       ? await conflictingFormalTitles(detail.value) : []
     showMsg(st === 'WAITING'
       ? waitlistMsg(rank) + (conflictTitles.length ? '。提醒：该时段你已报名「' + conflictTitles.join('」「') + '」，如递补成功需二选一' : '')
-      : st === 'INVITED' ? '你收到递补邀请，请及时确认' : '你报上了，你是正式成员')
+      : st === 'INVITED' ? '你收到递补邀请，请及时确认' : formalSignupSuccessText(activity))
     // 任务 14：报名提示 5 秒自动消失（与登录横幅一致）；切页时 go() 也会清除。
     withdrawNotice.value = null
     loadMy()
@@ -3205,10 +3293,11 @@ async function userMenuRun(fn) {
   try { await fn() } finally { userMenuOpen.value = false }
 }
 async function logout() {
+  sessionExpiredNotice.value = ''
   const previousToken = token.value
-  if (authModalTimer !== null) closeAuthModal()
   if (isAuthSuccessMsg(msg.value)) msg.value = ''
   token.value = ''; localStorage.removeItem('token'); user.value = null; clearAccountState(); view.value = 'hall'
+  clearIdentity(apiBase.value); sessionSynced.value = false; sessionSyncFailed.value = false; hallCached.value = false
   // 任务 9：退出时清空密码框。
   password.value = ''
   // 任务 2：回到登录页时刷新底部的大厅摘要。
@@ -3238,14 +3327,19 @@ function chooseEditGalleryCover() {
   if (!editCoverGallery.value) editCoverGallery.value = '/img/cover-1.webp'
 }
 async function uploadCover(file) {
+  if (!requireLiveConnection()) throw new Error('当前离线或同步未完成，上传暂不可用')
   if (!file) throw apiFail('请选择图片', 'VALIDATION', null, 400)
+  const requestToken = token.value
+  if (!await ensureFreshSession(requestToken)) throw apiFail('登录状态暂无法核验，请联网后重试', 'SESSION_CHECK_FAILED', null, 503)
+  if (requestToken !== token.value) throw apiFail('登录已失效，请重新登录后重试', 'UNAUTHORIZED', null, 401)
   const root = (apiBase.value.trim().replace(/\/$/, '') || '') + '/api/v1'
   const fd = new FormData()
   fd.append('file', file)
   // 不手动设 Content-Type，交给浏览器带 multipart boundary。
-  const h = token.value ? { 'Authorization': 'Bearer ' + token.value } : {}
+  const h = requestToken ? { 'Authorization': 'Bearer ' + requestToken } : {}
   const r = await fetch(root + '/uploads/image', { method: 'POST', headers: h, body: fd })
   const j = await r.json().catch(() => null)
+  if (r.status === 401) expireSession(requestToken, j?.message || j?.error?.message)
   const data = unwrapEnvelope(j, r)
   if (!data || !data.url) throw apiFail('上传失败，请重试', 'UPLOAD_FAILED', null, r.status)
   return data.url
@@ -3355,6 +3449,106 @@ function hallTier(a) {
 function currentHallRead(seq, cat, session) {
   return seq === hallReadSeq && cat === category.value && session === token.value
 }
+function restoreCachedHall(cat = category.value) {
+  const cached = readHall(apiBase.value, cat)
+  hall.value = hallOrder(cached?.items || [])
+  hallPage.value = cached?.page || 0
+  hallHasMore.value = false
+  hallCached.value = !!cached
+}
+function requireLiveConnection() {
+  if (!writesUnavailable.value) return true
+  showMsg('当前离线或同步未完成，报名、退出等操作暂不可用，请联网并同步后再试', 8000)
+  return false
+}
+// 401 只清理发出请求的当前会话；旧请求不能注销后登录的账号。
+function expireSession(requestToken, reason = '') {
+  if (!requestToken || requestToken !== token.value) return false
+  const ret = view.value === 'detail' && detail.value
+    ? { view: 'detail', id: detail.value.activity_id || detail.value.id }
+    : { view: ['my', 'publish'].includes(view.value) ? view.value : 'hall' }
+  sessionExpiredNotice.value = /账号已停用/.test(reason)
+    ? '账号已停用，请重新登录后重试' : '登录已失效，请重新登录后重试'
+  // 先使旧提示的计时器失效，再关确认框；onClose 不得覆盖失效提示。
+  ++msgSeq
+  closeAuthModal()
+  token.value = ''; localStorage.removeItem('token'); user.value = null
+  clearAccountState(); clearIdentity(apiBase.value)
+  sessionSynced.value = false; sessionSyncFailed.value = false; hallCached.value = false
+  password.value = ''; loginHint.value = false; authReturn.value = ret; view.value = 'hall'
+  msg.value = sessionExpiredNotice.value
+  void loadLoginHall()
+  nextTick(() => window.scrollTo(0, 0))
+  return true
+}
+let sessionCheck = null, sessionVerifiedToken = '', sessionVerifiedAt = 0
+async function readSessionIdentity(session) {
+  if (sessionCheck?.token === session) return sessionCheck.promise
+  const entry = { token: session, promise: api('/me') }
+  sessionCheck = entry
+  try { return await entry.promise }
+  finally { if (sessionCheck === entry) sessionCheck = null }
+}
+async function syncSession({ background = false } = {}) {
+  const session = token.value
+  if (!session) return false
+  try {
+    const response = await readSessionIdentity(session)
+    if (session !== token.value) return false
+    if (!response?.user) throw new Error('登录状态暂无法核验，请稍后重试')
+    user.value = response.user
+    sessionVerifiedToken = session; sessionVerifiedAt = Date.now()
+    sessionSynced.value = true; sessionSyncFailed.value = false
+    saveIdentity(apiBase.value, response.user)
+    if (user.value.restricted) view.value = 'restricted'
+    else if (!background) { await loadHall(); void loadNotif() }
+    return true
+  } catch (error) {
+    if (session !== token.value) return false
+    if (error.status === 401) { expireSession(session); return false }
+    if (!background) {
+      sessionSynced.value = false; sessionSyncFailed.value = true
+      await loadHall()
+    }
+    return false
+  }
+}
+async function ensureFreshSession(session) {
+  if (!session || session !== token.value) return false
+  if (sessionVerifiedToken === session && Date.now() - sessionVerifiedAt < 15000) return true
+  return await syncSession({ background: true }) && session === token.value
+}
+// 有效未参与用户也可能缺 my_status：用保护接口查证，不能把公开200当身份凭据。
+async function verifyDetailIdentity(fresh, session) {
+  if (!session || session !== token.value) return false
+  if (Object.prototype.hasOwnProperty.call(fresh || {}, 'my_status')) return true
+  const valid = await syncSession({ background: true })
+  if (!valid && session === token.value) throw new Error('登录状态暂无法核验，请联网后重试')
+  return valid && session === token.value
+}
+let sessionTimer = null, lastSessionActivity = Date.now()
+function onSessionActivity() {
+  const resumed = Date.now() - lastSessionActivity >= 30000
+  lastSessionActivity = Date.now()
+  if (resumed) checkVisibleSession()
+}
+function checkVisibleSession() {
+  if (token.value && !document.hidden && networkOnline.value) void syncSession({ background: true })
+}
+function pollActiveSession() {
+  // /me 会 touch 会话；空闲页面不持续心跳，保留后端空闲到期语义。
+  if (Date.now() - lastSessionActivity < 30000) checkVisibleSession()
+}
+function onNetworkOffline() {
+  networkOnline.value = false
+  hallReadSeq++; hallLoading.value = false; hallMoreBusy.value = false
+  restoreCachedHall()
+}
+function onNetworkOnline() {
+  networkOnline.value = true
+  if (token.value) void syncSession()
+  else void loadLoginHall()
+}
 async function loadHall() {
   listEpoch.value.hall++
   const seq = ++hallReadSeq, cat = category.value, session = token.value
@@ -3369,9 +3563,13 @@ async function loadHall() {
     hall.value = hallOrder(rememberListPage('hall', j, API_PAGE_SIZE))
     hallPage.value = pageOf(j, 1)
     hallHasMore.value = pagedHasMore(j, hall.value.length)
+    hallCached.value = false
+    saveHall(apiBase.value, cat, hall.value, hallPage.value, hallHasMore.value)
   } catch (e) {
     if (!currentHallRead(seq, cat, session)) return
-    loadError.value = friendlyErr(e); hall.value = []; hallHasMore.value = false
+    loadError.value = friendlyErr(e)
+    restoreCachedHall(cat)
+    hallHasMore.value = false
   } finally {
     if (currentHallRead(seq, cat, session)) {
       hallLoading.value = false
@@ -3399,6 +3597,7 @@ async function loadMoreHall() {
     if (!added.length && (items.length || more)) throw new Error('分页响应没有新增活动，请重试')
     hall.value = hallOrder(hall.value.concat(added))
     hallPage.value = next; hallHasMore.value = more
+    saveHall(apiBase.value, cat, hall.value, hallPage.value, hallHasMore.value)
     await nextTick(); drawCapRings()
     return true
   } catch (e) {
@@ -3447,7 +3646,7 @@ async function openDetail(id) {
   queueRefreshAt = calibratedNow()
   detailReadError.value = ''; membershipNotice.value = null
   // G24：本次请求的序号；返回后若已有更新的请求（切了活动或又刷新了详情），本条响应作废。
-  const seq = ++detailSeq
+  const seq = ++detailSeq, session = token.value
   if (acceptSuccess.value && String(acceptSuccess.value.activityId) !== String(id)) acceptSuccess.value = null
   if (activityEditId.value && String(activityEditId.value) !== String(id)) activityEditId.value = null
   // G24：从 A 切到 B 时关闭改时间面板并清空草稿（同活动刷新不清，见 openReschedule 绑定 id）。
@@ -3468,7 +3667,8 @@ async function openDetail(id) {
     if (view.value !== 'detail') detailFrom.value = view.value === 'my' ? 'my' : 'hall'
     const fresh = await api('/activities/' + id)
     // G24：迟到的旧响应直接丢弃——不覆盖 detail、不动 msg（seq 已被更新的请求顶替）。
-    if (seq !== detailSeq) return
+    if (seq !== detailSeq || session !== token.value) return
+    if (!await verifyDetailIdentity(fresh, session) || seq !== detailSeq || session !== token.value) return
     detail.value = fresh; msg.value = ''
     // 阶段二 CEM-08：按组织者/已结束状态拉签到码或出勤核对；评价表单按 my_evaluation 预填。
     const d = detail.value
@@ -3625,6 +3825,7 @@ async function refreshCurrentDetail(id) {
   try {
     const fresh = await api('/activities/' + id)
     if (seq !== detailSeq || !currentMembershipContext(c)) return false
+    if (!await verifyDetailIdentity(fresh, c.token) || seq !== detailSeq || !currentMembershipContext(c)) return false
     detail.value = fresh
     if (fresh.roster) seedRoster(detailRosterState, fresh)
     else detailRosterState.value = null
@@ -3644,14 +3845,7 @@ async function refreshMembership(id) {
 }
 async function recoverMembershipFailure(e, c, { signup: isSignup = false } = {}) {
   if (!currentMembershipContext(c)) return
-  if (e.status === 401) {
-    const ret = { view: 'detail', id: c.aid }
-    closeAuthModal()
-    token.value = ''; localStorage.removeItem('token'); user.value = null
-    clearAccountState(); view.value = 'hall'; authReturn.value = ret
-    showAuthModal('登录已失效', '请重新登录。登录后将返回原活动并重新查询状态，不会自动重发操作。')
-    return
-  }
+  if (e.status === 401) { expireSession(c.token); return }
   const queried = await refreshMembership(c.aid)
   if (!currentMembershipContext(c)) return
   const text = (isUncertainErr(e) ? '提交结果暂不确定：' : '操作未完成：') + friendlyErr(e)
@@ -3661,9 +3855,15 @@ async function recoverMembershipFailure(e, c, { signup: isSignup = false } = {})
   else msg.value = text
 }
 // G16：首次/重报共用一步明确同意；确认仅保留在当前会话与相同条件文本下。
-function confirmSignupConditions(a, send, returnFocus = document.activeElement) {
+async function confirmSignupConditions(a, send, returnFocus = document.activeElement) {
+  if (!requireLiveConnection()) return
   if (!a || signupLocked.value) return
   const id = a.activity_id || a.id, c = membershipContext(id)
+  signupPending.value = true
+  const verified = await ensureFreshSession(c.token)
+  if (!currentMembershipContext(c)) return
+  signupPending.value = false
+  if (!verified) { showMsg('登录状态暂无法核验，请联网后重试'); return }
   if (!canSignup(a) || deadlinePassed(a, calibratedNow())) { showMsg('当前已不可报名，请刷新活动状态'); return }
   const conditions = String(a.conditions || '').trim()
   signupError.value = ''
@@ -3673,7 +3873,7 @@ function confirmSignupConditions(a, send, returnFocus = document.activeElement) 
     if (!currentMembershipContext(c)) return
     if (deadlinePassed(a, calibratedNow())) { showMsg('报名已截止，请刷新活动状态'); return }
     if (confirmed) acknowledgedConditions.set(String(id), conditions)
-    void send(id, confirmed ? { conditions_confirmed: true } : undefined)
+    void send(id, confirmed ? { conditions_confirmed: true } : undefined, a)
   }
   if (!conditions) { submit(); return }
   if (acknowledgedConditions.get(String(id)) === conditions) { submit(true); return }
@@ -3682,17 +3882,30 @@ function confirmSignupConditions(a, send, returnFocus = document.activeElement) 
     // 任务 9（2026-11-21）：候补只是排队，标题与按钮不说「报上/报名」；正式报名口径不变。
     const queue = joinsQueue(a)
     showConfirmModal(queue ? '最后确认一下就能加入候补队列' : '最后确认一下就能报上',
-      '参与条件：' + conditions + '\n点继续' + (queue ? '排队' : '报名') + '即表示已阅读并同意以上条件。', {
+      '活动时间：' + fmtWeek(a.start_time) + ' – ' + fmtWeek(a.end_time)
+        + '\n活动地点：' + String(a.location || '') + '\n参与条件：' + conditions
+        + '\n点继续' + (queue ? '排队' : '报名') + '即表示已阅读并同意以上条件。', {
         returnFocus, confirmLabel: queue ? '我已阅读，继续排队' : '我已阅读，继续报名',
         onConfirm: () => submit(true),
-        onClose: () => { if (c.token === token.value) signupPending.value = false },
+        onClose: confirmed => {
+          if (c.token !== token.value) return
+          signupPending.value = false
+          if (!confirmed && currentMembershipContext(c)) showMsg('已取消，未报名', 4000)
+        },
       })
   }
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(openConfirm)
   else openConfirm()
 }
 function requestSignup(a) { confirmSignupConditions(a, signup) }
-async function signup(id, body) {
+function formalSignupSuccessText(activity) {
+  const organizerId = activity?.organizer_id ?? activity?.organizerId
+  const isOrganizer = !!activity?.roster || (organizerId != null && user.value?.id != null
+    && String(organizerId) === String(user.value.id))
+  return '你报上了，你是正式成员' + (isOrganizer ? ''
+    : '。不用提前联系组织者，到时直接到活动地点集合；找不到人可查看活动详情页的组织者昵称。')
+}
+async function signup(id, body, activity) {
   if (signupBusy.value) return
   signupBusy.value = true
   // 任务 4（2026-11-18）：失败提示就地呈现，每次提交先清上次的报名失败提示。
@@ -3719,7 +3932,7 @@ async function signup(id, body) {
     const conflictTitles = await conflictingFormalTitles(detail.value)
     showMsg(st === 'WAITING'
       ? waitlistMsg(rank) + (conflictTitles.length ? '。提醒：该时段你已报名「' + conflictTitles.join('」「') + '」，如递补成功需二选一' : '')
-      : st === 'INVITED' ? '你收到递补邀请，请及时确认' : '你报上了，你是正式成员')
+      : st === 'INVITED' ? '你收到递补邀请，请及时确认' : formalSignupSuccessText(activity))
     // 任务 14：报名提示 5 秒自动消失（与登录横幅一致）；切页时 go() 也会清除。
     // 任务 8（2026-11-14）：报名成功后清除退出提示横幅。
     withdrawNotice.value = null
@@ -3761,11 +3974,12 @@ function formalWithdrawalStarted(pid, aid) {
   return activityStarted(a, calibratedNow())
 }
 function requestWithdraw(pid, aid, title) {
+  if (!requireLiveConnection()) return
   if (participationLocked(pid, aid)) return
   if (formalWithdrawalStarted(pid, aid)) { showMsg('活动已开始，无法退出'); return }
   showConfirmModal('确认操作', withdrawIsQueued(pid, aid)
     ? '确认放弃候补排队吗？放弃后将退出队列，如需再排队请重新报名。'
-    : '确认退出本次活动吗？退出后名额将按顺序递补给候补的同学。', {
+    : '确认退出本次活动吗？退出后名额将按顺序递补给候补的同学。\n活动开始前退出不扣信用分。', {
     onConfirm: () => withdraw(pid, aid, title),
   })
 }
@@ -3789,7 +4003,7 @@ async function withdraw(pid, aid, title) {
     if (!currentMembershipContext(c)) return
     await refreshCurrentDetail(aid)
     if (!currentMembershipContext(c)) return
-    // 任务 19：退出提示更明显、停留更久（15 秒）、带重新报名入口。
+    // 任务 19：退出提示带重新报名入口，5 秒后自动消失。
     // 任务 5：提示文案区分「放弃候补」与「正式成员退出」。
     const t = title || ''
     withdrawNotice.value = {
@@ -3801,7 +4015,7 @@ async function withdraw(pid, aid, title) {
     }
     msg.value = ''
     const snap = withdrawNotice.value
-    setTimeout(() => { if (withdrawNotice.value === snap) withdrawNotice.value = null }, 15000)
+    setTimeout(() => { if (withdrawNotice.value === snap) withdrawNotice.value = null }, 5000)
     if (view.value === 'my') { loadMy(); loadOrganized(); loadCredit(); loadMyGovernance() } else { loadHall() }
     loadNotif()
   } catch (e) { await recoverMembershipFailure(e, c) } finally { unlock() }
@@ -4770,7 +4984,7 @@ function go(v, { load = true } = {}) {
   detailSeq++
   // 2026-11-21：抽屉内点导航后收起并把焦点交还菜单按钮，避免焦点留在不可见抽屉里。
   if (menuOpen.value) closeDrawer(); else menuOpen.value = false
-  // 任务 14：切页清除提示条（报名提示 5 秒自动消失，退出提示 15 秒；换页即清，行为与登录横幅一致）。
+  // 任务 14：切页清除提示条（报名提示 5 秒自动消失，退出提示 5 秒；换页即清，行为与登录横幅一致）。
   msgSeq++; msg.value = ''; withdrawNotice.value = null
   acceptSuccess.value = null
   highlightPartId.value = null
@@ -4798,6 +5012,7 @@ watch(view, (next, previous) => {
   if (previous === 'profile' && next !== 'profile') invalidateProfile()
 }, { flush: 'sync' })
 watch([() => user.value?.id, token], () => invalidateProfile(), { flush: 'sync' })
+watch(token, () => { clearIdentity(apiBase.value); sessionSynced.value = false; sessionSyncFailed.value = false }, { flush: 'sync' })
 // 2026-11-17：移动抽屉打开时锁定 body 滚动、挂 dialog 语义并把焦点移入首项；关闭时还原。
 watch(menuOpen, (open) => {
   if (open && isMobileDrawer()) {
@@ -4818,6 +5033,10 @@ watch(menuOpen, (open) => {
 // 2026-11-17：登录/注册页原本走顶部提示条的结果型反馈，统一改走居中浮层。
 // 成功消息已有专用呈现，不能因退出时 user 变空而被转为过期失败浮层。
 watch([msg, view, user], () => {
+  if (sessionExpiredNotice.value && !token.value) {
+    if (msg.value) msg.value = sessionExpiredNotice.value
+    return
+  }
   if (!msg.value) return
   if (isAuthSuccessMsg(msg.value)) return
   if (!isAuthViewNow()) return
@@ -4871,6 +5090,14 @@ watch(nowTick, () => {
   }
 })
 onMounted(async () => {
+  window.addEventListener('online', onNetworkOnline)
+  window.addEventListener('offline', onNetworkOffline)
+  window.addEventListener('focus', checkVisibleSession)
+  document.addEventListener('visibilitychange', checkVisibleSession)
+  document.addEventListener('pointerdown', onSessionActivity, { passive: true })
+  document.addEventListener('keydown', onSessionActivity)
+  sessionTimer = setInterval(pollActiveSession, 30000)
+  if (token.value) restoreCachedHall()
   // 2026-11-17：Esc 关闭浮层/抽屉，抽屉打开时 Tab 焦点圈定在抽屉内。
   document.addEventListener('keydown', onDocKeydown)
   // 2026-11-21：旋到桌面宽度时收起抽屉，避免 aria-modal 残留在已隐藏的导航上。
@@ -4882,7 +5109,7 @@ onMounted(async () => {
   tickTimer = setInterval(() => { nowTick.value = calibratedNow() }, 1000)
   // 任务 9：刷新后保持深色偏好（localStorage 'theme'）。
   applyTheme()
-  try { passwordPolicy.value = await api('/auth/policy') } catch (_) { }
+  void api('/auth/policy').then(policy => { passwordPolicy.value = policy }).catch(() => {})
   // 任务 4：地址带 ?demo=1 时开启演示模式（页脚恢复入口出现），写入 localStorage。
   if (new URLSearchParams(location.search).get('demo') === '1') {
     demoMode.value = true; localStorage.setItem('demoMode', '1')
@@ -4891,18 +5118,20 @@ onMounted(async () => {
   if (token.value) {
     // 任务 3：刷新页面带 token 恢复登录时，未读数也要立即是当前账号的，
     // 不能等到手动点「通知」才刷。
-    try {
-      const j = await api('/me'); user.value = j.user
-      if (user.value.restricted) view.value = 'restricted'
-      else { loadHall(); loadNotif() }
-    } catch { logout() }
+    await syncSession()
   } else {
     // 任务 2：未登录时只拉公开大厅数据，供登录页底部摘要显示。
     loadLoginHall()
   }
 })
 onUnmounted(() => {
-  clearAuthModalTimer()
+  window.removeEventListener('online', onNetworkOnline)
+  window.removeEventListener('offline', onNetworkOffline)
+  window.removeEventListener('focus', checkVisibleSession)
+  document.removeEventListener('visibilitychange', checkVisibleSession)
+  document.removeEventListener('pointerdown', onSessionActivity)
+  document.removeEventListener('keydown', onSessionActivity)
+  if (sessionTimer) clearInterval(sessionTimer)
   if (tickTimer) clearInterval(tickTimer)
   if (drawerMq) drawerMq.removeEventListener('change', onDrawerBreakpointChange)
   document.removeEventListener('keydown', onDocKeydown)

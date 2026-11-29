@@ -195,6 +195,12 @@ body.dark .notif-tabs button.active { background: var(--ink); color: var(--cream
 /* 任务 14：窄屏深色切换只留短文字标签（「深色/浅色」），顶栏尽量保持一行；完整文字只在宽屏显示。 */
 .theme-label-short { display: none; }
 main { max-width: 980px; margin: 0 auto; padding: 28px 24px 48px; }
+.hall-publish-wrap { margin: 0 0 12px; }
+button.hall-publish {
+  min-height: 44px; margin: 0; padding: 8px 14px; border: 1px solid var(--line);
+  border-radius: 8px; background: var(--paper); color: var(--ink); font-weight: 600;
+}
+button.hall-publish:hover { background: var(--orange-soft); border-color: var(--orange-line); }
 .card {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -295,11 +301,16 @@ body.dark .login-page .hero-banner img { filter: brightness(0.55); }
 .hall-filter-label { color: var(--grey); font-size: 12.5px; line-height: 1.3; white-space: nowrap; }
 .hall-filter select, .hall-filter input { min-width: 0; }
 .hall-date-pick input { flex: 0 1 150px; }
+.hall-search-mobile { display: none; }
 @media (min-width: 1080px) {
   .hall-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hall-card .hall-cover { height: 156px; }
 }
 @media (max-width: 640px) {
+  .hall-search-mobile { display: block; margin-bottom: 12px; }
+  .hall-search-mobile .field-label { display: block; margin-top: 0; }
+  .hall-search-mobile input { width: 100%; min-height: 44px; box-sizing: border-box; margin: 0; }
+  .hall-tools .hall-search-desktop { display: none; }
   .hall-tools { display: flex; flex-wrap: wrap; gap: 8px; }
   .hall-tools input, .hall-tools select, .hall-tools > button { flex: 1 1 100%; width: 100%; min-height: 44px; margin: 0; box-sizing: border-box; }
   .hall-tools .hall-seat-filter { flex: 0 0 auto; }
@@ -466,6 +477,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--orange); ou
   border-radius: 12px;
   margin-bottom: 16px;
   color: var(--ink);
+}
+.auth-success-toast {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-left: 4px solid var(--orange);
 }
 /* 任务 1（2026-11-21）：注册字段校验失败的页顶错误横幅。
    沿用站内 .msg 横幅的底色与圆角，只加大字号/字重和左侧深色条，不新造一套视觉。 */
@@ -1160,7 +1179,8 @@ body.dark .signup-summary-countdown.urgent { color: #f4ae94; }
 .signup-summary-capacity .cap-ring-wrap-lg { width: 3.625rem; height: 3.625rem; }
 .signup-summary-capacity .signup-cap-text { min-width: 0; }
 .signup-summary-capacity .signup-cap-num,
-.signup-summary-capacity .signup-cap-record { margin: 0; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.45; }
+.signup-summary-capacity .signup-cap-record,
+.signup-summary-capacity .signup-cap-ended { margin: 0; color: var(--ink); font-size: 16px; font-weight: 700; line-height: 1.45; }
 .signup-summary-capacity .signup-cap-num .badge { margin: 0; font-size: 13px; padding: 3px 8px; }
 .signup-summary-capacity .signup-cap-sub { margin: 2px 0 0; color: var(--grey); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
 .signup-summary-membership {
@@ -1206,6 +1226,46 @@ body.dark .signup-result-value { color: #f4ae94; }
   .signup-card[aria-label="活动报名概览"] .signup-actions button,
   .signup-card[aria-label="活动报名概览"] .signup-terminal-link { min-height: 44px; }
 }
+
+/* detail-20261129-facts：只压紧详情首屏，不修改全站 token、卡片圆角或 composer。 */
+.detail-card .detail-cover img { max-height: 112px; }
+.detail-card .card-head { margin-bottom: 8px; }
+.detail-card .card-head h3 { margin-top: 0; margin-bottom: 0; line-height: 1.4; }
+.detail-card .detail-key-facts { display: grid; gap: 6px; min-width: 0; margin: 0 0 10px; }
+.detail-card .detail-key-facts .info-line { display: block; margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.detail-card .detail-key-facts .nowrap { white-space: normal; }
+.detail-card .detail-key-facts .info-label { display: inline; margin-right: 8px; }
+.detail-card .detail-late-reminder { margin: 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.detail-card .signup-card[aria-label="活动报名概览"] { padding: 12px; }
+.detail-card .signup-summary { gap: 6px; margin-bottom: 8px; }
+.detail-card .signup-summary-item { padding: 7px 9px; }
+.detail-card .signup-summary-value { font-size: 14px; line-height: 1.4; }
+.detail-card .signup-summary-countdown { margin-top: 2px; font-size: 12px; line-height: 1.4; }
+.detail-card .signup-summary-capacity .signup-cap-num,
+.detail-card .signup-summary-capacity .signup-cap-ended { font-size: 14px; line-height: 1.4; }
+.detail-card .signup-summary-capacity .signup-cap-sub { font-size: 12px; line-height: 1.4; }
+.detail-card .signup-summary-membership { gap: 8px; }
+.detail-card .signup-action-heading { min-height: 20px; margin-bottom: 6px; }
+.detail-card .signup-actions { margin-top: 0; margin-bottom: 0; }
+.detail-card .signup-actions button,
+.detail-card .signup-terminal-link { min-height: 44px; margin-top: 0; margin-bottom: 0; }
+.detail-card .signup-hint { margin-top: 6px; margin-bottom: 0; font-size: 13px; line-height: 1.45; }
+@media (max-width: 640px) {
+  .detail-card .detail-cover { margin-bottom: 8px; }
+  .detail-card .card-head h3 { font-size: 18px; }
+  .detail-card .detail-key-facts { gap: 4px; margin-bottom: 8px; }
+  .detail-card .signup-card[aria-label="活动报名概览"] { padding: 8px; }
+  .detail-card .signup-summary { grid-template-columns: 78px minmax(0, 1fr); column-gap: 8px; row-gap: 4px; align-items: start; margin-bottom: 6px; }
+  .detail-card .signup-summary-item { display: contents; }
+  .detail-card .signup-summary-item > .signup-label { grid-column: 1; padding-top: 1px; }
+  .detail-card .signup-summary-value,
+  .detail-card .signup-cap-summary { grid-column: 2; min-width: 0; margin-top: 0; }
+  .detail-card .signup-summary-countdown { grid-column: 2; margin-top: 0; }
+  .detail-card .signup-summary-membership .signup-summary-value { margin-top: 0; }
+  .detail-card .signup-summary-capacity .cap-ring-wrap-lg { display: none; }
+  .detail-card .signup-cap-summary { gap: 0; }
+}
+
 
 /* 2026-11-21 修复项 3/4：分页与板块侧栏只用既有奶油/墨色/陶土令牌。
    分页条是普通文档流控件，不是覆盖层；侧栏是非模态披露，不锁滚动、无遮罩。 */
@@ -1312,3 +1372,32 @@ body.dark .section-nav-panel { background: rgba(32, 32, 31, .94); box-shadow: 0 
     flex: 0 0 auto; width: 100%; box-sizing: border-box;
   }
 }
+
+/* 2026-11-29 tasks 2/3/8/13/14: v4 blue accent, 5/10% ghost fills,
+   borderless nested labels, 8px controls and 14px/20px text. */
+.login-preview-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: #52514e; font-size: 14px; line-height: 20px; }
+.login-preview-filter select { flex: 1; min-width: 0; margin: 0; min-height: 40px; border: 0; border-radius: 8px; background: #f0efec; color: #0b0b0b; }
+.login-preview-category { font-weight: 600; }
+.hall-category-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 16px; }
+.hall-category-chips button { flex: 0 0 auto; min-height: 44px; margin: 0; padding: 8px; border: 0; border-radius: 999px; background: transparent; color: #52514e; font-size: 14px; line-height: 20px; }
+.hall-category-chips button:hover { background: rgb(0 0 0 / 5%); }
+.hall-category-chips button[aria-pressed="true"] { background: rgb(0 0 0 / 10%); color: #184f95; box-shadow: inset 0 0 0 1.5px currentColor; font-weight: 600; }
+.hall-category-chips button:focus-visible, .login-preview-filter select:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
+.hall-card, .hall-card .card-body, .hall-card .card-head { min-width: 0; }
+.hall-card-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+.hall-card .hall-card-labels .badge { margin: 0; padding: 4px 8px; border: 0; border-radius: 6px; font-size: 14px; line-height: 20px; }
+.hall-card .hall-category-badge { background: rgb(42 120 214 / 5%); color: #184f95; font-weight: 600; }
+.hall-card .hall-campus-badge { background: rgb(0 0 0 / 10%); color: #52514e; font-weight: 600; }
+.hall-card .hall-location { margin: 4px 0; color: #52514e; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.hall-card .hall-seat-count { white-space: nowrap; }
+/* Added 24h lead-time labels and long meeting points must wrap inside the card. */
+.hall-card .card-meta { min-width: 0; overflow-wrap: anywhere; }
+.hall-card .card-meta .nowrap { white-space: normal; }
+body.dark .login-preview-filter { color: #c3c2b7; }
+body.dark .login-preview-filter select { background: #2c2c2a; color: #f0efec; }
+body.dark .hall-category-chips button { color: #c3c2b7; }
+body.dark .hall-category-chips button:hover { background: rgb(255 255 255 / 5%); }
+body.dark .hall-category-chips button[aria-pressed="true"] { background: rgb(255 255 255 / 10%); color: #6da7ec; }
+body.dark .hall-card .hall-category-badge { background: #20201f; color: #6da7ec; }
+body.dark .hall-card .hall-campus-badge { background: #2c2c2a; color: #c3c2b7; }
+body.dark .hall-card .hall-location { color: #c3c2b7; }

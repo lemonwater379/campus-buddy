@@ -506,7 +506,7 @@ public class BuddyService {
             // 组织者本人报名时不追加“联系组织者”提示，仅他人报名时追加。
             String formalContent = userId == organizerId
                     ? "你已成功报名活动「" + title + "」，" + whenWhere + "。"
-                    : "你已成功报名活动「" + title + "」，" + whenWhere + "。出发前如需联系组织者，请在活动详情页留言，组织者回复后会在通知里提醒你。";
+                    : "你已成功报名活动「" + title + "」，" + whenWhere + "。不用提前联系组织者，到时直接到活动地点集合；找不到人可查看活动详情页的组织者昵称。如有疑问，可在活动详情页留言，组织者回复后会在通知里提醒你。";
             notify(userId, activityId, null, "报名", formalContent,
                     "notify:formal:" + activityId + ":" + userId + ":" + now);
             notifyOrganizer(organizerId, userId, activityId, "报名",
@@ -1537,16 +1537,12 @@ public class BuddyService {
         return activityDetail(activityId, organizerId);
     }
 
-    /** 阶段一 A1：参与事件流。参与本人或该活动组织者可见（id 升序）。 */
+    /** 阶段一 A1：参与事件流。仅参与本人可见（id 升序）。 */
     public List<Map<String, Object>> listEvents(long participationId, long userId) {
         var part = jdbc.queryForMap(
                 "SELECT activity_id, user_id FROM participation WHERE id=?", participationId);
-        long activityId = ((Number) part.get("activity_id")).longValue();
         long ownerId = ((Number) part.get("user_id")).longValue();
-        boolean organizer = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM activity WHERE id=? AND organizer_id=?",
-                Integer.class, activityId, userId) > 0;
-        if (ownerId != userId && !organizer)
+        if (ownerId != userId)
             throw new IllegalStateException("无权查看该参与记录");
         return jdbc.queryForList(
                 "SELECT id, participation_id, activity_id, user_id, event_type, " +

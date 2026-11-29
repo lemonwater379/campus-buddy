@@ -1259,11 +1259,11 @@ public class ApiV1Controller {
                     row.put("invitation_expires_at", null);
                 }
             } else if ("EXPIRED".equals(status)) {
-                // G14：截止收尾落库后，默认卡片仍按该参与行最近一次 SIGNUP_CLOSED 的
-                // 原因展示业务结果（找不到原因时才用默认文案）。
                 var details = jdbc.queryForList(
-                        "SELECT detail FROM participation_events " +
-                                "WHERE participation_id=? AND event_type='SIGNUP_CLOSED' " +
+                        "SELECT CASE WHEN event_type='INVITE_EXPIRED' THEN '邀请过期，未获得名额' " +
+                                "ELSE detail END FROM participation_events " +
+                                "WHERE participation_id=? AND to_status='EXPIRED' " +
+                                "AND event_type IN ('SIGNUP_CLOSED','INVITE_EXPIRED') " +
                                 "ORDER BY id DESC LIMIT 1",
                         String.class, row.get("id"));
                 String detail = details.isEmpty() ? null : details.get(0);
