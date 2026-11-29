@@ -26,7 +26,7 @@ PG_ENV = dict(os.environ, LD_LIBRARY_PATH="/tmp/pgsql/usr/lib/x86_64-linux-gnu:/
 POLL_INTERVAL = 5
 POLL_TIMEOUT = 150
 DEMO_PASSWORD = "Dazi@2026!"
-MEMBER_PASSWORD = "12345678"
+MEMBER_PASSWORD = "a12345678"
 
 results = []
 

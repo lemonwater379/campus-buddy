@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 
 BASE = os.environ.get("BASE_URL", "http://127.0.0.1:8080") + "/api/v1"
 DEMO_PWD = 'Dazi@2026!'
-TEST_PWD = "12345678"
+TEST_PWD = "a12345678"
 TZ = ZoneInfo("Asia/Shanghai")
 INVITE_TTL = 10
 SWEEP_SECONDS = 2

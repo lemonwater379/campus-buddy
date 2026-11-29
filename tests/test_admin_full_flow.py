@@ -6,7 +6,7 @@ CHECKIN_WINDOW_SECONDS=60、ATTENDANCE_VERIFY_MINUTES=1、CREDIT_APPEAL_MINUTES=
 本脚本开头经授权 POST /api/v1/demo/reset，会重置演示数据。reset 后
 admin/admin2 密码为 123456，与其 login 调用参数一致。
 演示 organizer 密码为 Dazi@2026!；一次性注册账号密码为
-12345678。BASE_URL 默认 http://127.0.0.1:8080，也可传
+a12345678。BASE_URL 默认 http://127.0.0.1:8080，也可传
 http://127.0.0.1:8081。所有一次性账号带本轮时间戳后缀。
 
 仅创建一场活动。已知下架未结束活动会将状态改为 CANCELLED，而 relist 只清
@@ -468,7 +468,7 @@ def ban_scenario(admin_token, state, suffix):
     account = "af_ban_" + suffix
     nickname = "全流封禁" + suffix[-9:]
     ACCOUNT_LABELS[account] = "ban_target"
-    target = register(account, nickname, "12345678")
+    target = register(account, nickname, "a12345678")
     user_id, old_token = target["id"], target["token"]
     state["banid"] = user_id
     attempt("ban.impact", lambda: ban_impact(admin_token, user_id), (admin_token, user_id))
@@ -478,7 +478,7 @@ def ban_scenario(admin_token, state, suffix):
         "GET", "/me", old_token, statuses=(400, 401, 403)), (old_token, user_id))
     attempt("ban.login_denied", lambda: denied(
         "POST", "/login",
-        body={"account": account, "password": "12345678"},
+        body={"account": account, "password": "a12345678"},
         statuses=(400, 401, 403),
         semantic=lambda status, env: isinstance(env.get("message"), str)
         and "封禁" in env["message"] and state["ban_reason"] in env["message"]),
@@ -487,7 +487,7 @@ def ban_scenario(admin_token, state, suffix):
     attempt("ban.lift", lambda: write_success(
         f"/admin/users/{user_id}/unban", admin_token,
         {"reason": state["unban_reason"]}), (admin_token, user_id))
-    new_token = login(account, "12345678")
+    new_token = login(account, "a12345678")
     attempt("ban_target.me_after_unban", lambda: read_me(
         new_token, account, nickname, admin=False, expected_id=user_id, active=True),
         (new_token, user_id))
@@ -604,8 +604,8 @@ def run_flow():
     publisher_account, reporter_account = "af_a_" + suffix, "af_b_" + suffix
     ACCOUNT_LABELS[publisher_account] = "publisher"
     ACCOUNT_LABELS[reporter_account] = "reporter"
-    publisher = register(publisher_account, "全流发布" + suffix[-9:], "12345678")
-    reporter = register(reporter_account, "全流举报" + suffix[-9:], "12345678")
+    publisher = register(publisher_account, "全流发布" + suffix[-9:], "a12345678")
+    reporter = register(reporter_account, "全流举报" + suffix[-9:], "a12345678")
     attempt("reporter.admin_overview.denied", lambda: denied(
         "GET", "/admin/overview", reporter["token"], statuses=(401, 403)), (reporter["token"],))
 

@@ -128,11 +128,11 @@ def message_of(env):
     return str((env or {}).get("message") or "")
 
 
-def register(acc, pwd="12345678"):
+def register(acc, pwd="a12345678"):
     return req("POST", "/register", body={"account": acc, "password": pwd, "nickname": acc[:12]})
 
 
-def login(acc, pwd="12345678"):
+def login(acc, pwd="a12345678"):
     s, env = req("POST", "/login", body={"account": acc, "password": pwd})
     assert env.get("success"), f"login {acc} failed: {s} {env}"
     return ok_data(env)["token"]
@@ -144,8 +144,8 @@ def authed_reset():
         tok = login("organizer")
     except AssertionError:
         req("POST", "/register",
-            body={"account": "coverboot", "password": "12345678", "nickname": "封面审计"})
-        tok = login("coverboot", "12345678")
+            body={"account": "coverboot", "password": "a12345678", "nickname": "封面审计"})
+        tok = login("coverboot", "a12345678")
     s, env = req("POST", "/demo/reset", token=tok)
     assert env.get("success"), f"reset failed: {s} {env}"
 

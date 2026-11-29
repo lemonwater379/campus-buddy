@@ -54,16 +54,16 @@ try:
     org = login("organizer")
 except Exception:
     # 空库极端情况：先注册一个账号再登录（reset 修复后也需要这个分支）
-    req("POST", "/register", body={"account": "auditboot", "password": "12345678", "nickname": "审计"})
-    org = login("auditboot", "12345678")
+    req("POST", "/register", body={"account": "auditboot", "password": "a12345678", "nickname": "审计"})
+    org = login("auditboot", "a12345678")
 s, _ = req("POST", "/demo/reset", token=org)
 print("reset with token:", s)
 org = login("organizer")
 
 # --- 1. 注册：昵称超长应报昵称错误，而不是“账号已存在” ---
-s, d = req("POST", "/register", body={"account": "auditlong1", "password": "12345678", "nickname": "x" * 31})
+s, d = req("POST", "/register", body={"account": "auditlong1", "password": "a12345678", "nickname": "x" * 31})
 check("A1 注册昵称31字应400且不误报账号已存在", s == 400 and "账号已存在" not in str(d.get("error")), (s, d))
-s, d = req("POST", "/register", body={"account": "auditlong1", "password": "12345678", "nickname": "x" * 31})
+s, d = req("POST", "/register", body={"account": "auditlong1", "password": "a12345678", "nickname": "x" * 31})
 check("A1b 第二次同样注册仍不误报账号已存在（未产生脏数据）", s == 400 and "账号已存在" not in str(d.get("error")), (s, d))
 
 # --- 2. 创建活动：非法入参应400，而不是500 ---
@@ -121,14 +121,14 @@ for rnd in range(12):
 check("A7 接受与退出并发12轮不应出现500（死锁）", deadlock_hits == 0, f"500轮数={deadlock_hits}/{rounds}")
 
 # --- 5. 演示重置后旧 token 是否可冒用新注册用户 ---
-s, _ = req("POST", "/register", body={"account": "audituserA", "password": "12345678", "nickname": "A"})
-tokA = login("audituserA", "12345678")
+s, _ = req("POST", "/register", body={"account": "audituserA", "password": "a12345678", "nickname": "A"})
+tokA = login("audituserA", "a12345678")
 s, meA = req("GET", "/me", token=tokA)
 old_id = meA["user"]["id"]
 req("POST", "/demo/reset", token=org)  # 修复前：无需 token 也能重置；修复后：需登录
 # 重新登录组织者（修复后旧 token 已失效，必须重新登录）
 org = login("organizer")
-s, _ = req("POST", "/register", body={"account": "audituserB", "password": "12345678", "nickname": "B"})
+s, _ = req("POST", "/register", body={"account": "audituserB", "password": "a12345678", "nickname": "B"})
 s, meB = req("GET", "/me", token=tokA)
 check("A8 重置后旧token不应冒用新用户", not (s == 200 and meB.get("user", {}).get("account") == "audituserB"),
       f"旧token调用 /me: status={s} user={meB.get('user')} (旧id={old_id})")
@@ -137,8 +137,8 @@ check("A9 匿名调用演示重置应被拒绝", s in (400, 401, 403), f"status=
 org = login("organizer")
 
 # --- 6. 停用账号后旧 token 是否仍可操作 ---
-req("POST", "/register", body={"account": "auditdis", "password": "12345678", "nickname": "D"})
-tokD = login("auditdis", "12345678")
+req("POST", "/register", body={"account": "auditdis", "password": "a12345678", "nickname": "D"})
+tokD = login("auditdis", "a12345678")
 # 把该账号置为 DISABLED（仅改测试账号，不动其他数据）。
 # 测试脚手架按 BASE_URL 端口选数据库客户端：8080 走 psql（PG），8081 走
 # mysql 客户端经 socket 以 root 连 MySQL（本机空密码，不写任何密码进文件）。
@@ -160,7 +160,7 @@ s, d = req("POST", "/activities", token=tokD, body={
     "title": "停用账号创建", "category": "其他", "description": "", "conditions": "", "location": "线上", "capacity": 2,
     "deadline": DEADLINE, "start_time": START, "end_time": END})
 check("A10 停用账号的旧token不应再创建活动", s in (400, 401, 403), (s, d))
-s, d = req("POST", "/login", body={"account": "auditdis", "password": "12345678"})
+s, d = req("POST", "/login", body={"account": "auditdis", "password": "a12345678"})
 check("A10b 停用账号重新登录应失败（既有行为对照）", d.get("ok") is False, (s, d))
 
 # --- 7. 不存在记录应400而不是500 ---

@@ -89,9 +89,9 @@ def login(acc, pwd="Dazi@2026!"):
 
 def register(acc, nickname):
     s, env = req("POST", "/register",
-                 body={"account": acc, "password": "12345678", "nickname": nickname})
+                 body={"account": acc, "password": "a12345678", "nickname": nickname})
     assert env.get("success"), f"register {acc} failed: {s} {env}"
-    return login(acc, "12345678")
+    return login(acc, "a12345678")
 
 
 def detail(token, aid):
@@ -227,8 +227,8 @@ def main():
     try:
         tok0 = login("organizer")
     except AssertionError:
-        req("POST", "/register", body={"account": "auditboot", "password": "12345678", "nickname": "审计"})
-        tok0 = login("auditboot", "12345678")
+        req("POST", "/register", body={"account": "auditboot", "password": "a12345678", "nickname": "审计"})
+        tok0 = login("auditboot", "a12345678")
     s, env = req("POST", "/demo/reset", token=tok0)
     assert env.get("success"), f"reset failed: {s} {env}"
 
@@ -299,7 +299,7 @@ def main():
     s, e = signup(t, actFull)
     assert data_of(e).get("my_status") == "WAITING", f"expect WAITING: {s} {e}"
     # 先拿封禁前会话
-    tok_t = login("cem09target", "12345678")
+    tok_t = login("cem09target", "a12345678")
 
     actFuture = mk_future(orgA, "CEM09未来活动", cap=5)
     s, e = signup(t, actFuture)
@@ -345,7 +345,7 @@ def main():
     e = me(tok_t)
     check("封禁后旧会话失效", e.get("success") is False, f"{e.get('message')}")
 
-    s, e = login_raw("cem09target", "12345678")
+    s, e = login_raw("cem09target", "a12345678")
     check("封禁后登录被拒且提示原因",
           e.get("success") is False and "封禁" in (e.get("message") or ""),
           f"{s} {e.get('message')}")
@@ -362,7 +362,7 @@ def main():
     s, e = req("POST", f"/admin/users/{t_id}/unban", token=admin,
                body={"reason": "复核解封"})
     assert s == 200 and e.get("success") is True, f"unban failed: {s} {e}"
-    s, e = login_raw("cem09target", "12345678")
+    s, e = login_raw("cem09target", "a12345678")
     check("解封后可登录", e.get("success") is True, f"{s} {e.get('message')}")
 
     # ---- 3. 活动下架 / 恢复（未结束：按取消收尾） ----
@@ -648,7 +648,7 @@ def main():
     e = me(tok_r_old)
     check("重置后旧会话撤销", e.get("success") is False, f"{e.get('message')}")
 
-    s_old, e_old = login_raw("cem09rec", "12345678")
+    s_old, e_old = login_raw("cem09rec", "a12345678")
     s_new, e_new = login_raw("cem09rec", "newpass123")
     check("旧密码失效新密码生效",
           e_old.get("success") is False and e_new.get("success") is True,
