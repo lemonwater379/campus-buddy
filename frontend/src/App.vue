@@ -3,11 +3,12 @@
     <img class="logo" src="/img/logo.webp" alt="找个搭子" />
     <h1>找个搭子</h1>
     <button v-if="user" class="menu-btn" @click="menuOpen = !menuOpen" :aria-expanded="menuOpen">☰ 菜单</button>
+    <button class="ghost accent-btn" @click="cycleAccent" :title="'配色：' + ACCENTS[accent]" :aria-label="'切换配色，当前' + ACCENTS[accent]"><span class="accent-dot"></span><span class="theme-label">{{ ACCENTS[accent] }}</span></button>
     <button v-if="user" class="ghost theme-btn" @click="toggleTheme" :aria-pressed="darkMode"><span class="theme-icon">{{ darkMode ? '☀️' : '🌙' }}</span><span class="theme-label">{{ darkMode ? ' 浅色模式' : ' 深色模式' }}</span></button>
     <nav v-if="user" :class="{open: menuOpen}">
       <button :class="{active: view==='hall'}" @click="go('hall')">活动大厅</button>
       <button :class="{active: view==='my'}" @click="go('my')">我的活动</button>
-      <button :class="{active: view==='notif'}" @click="go('notif')">通知<span v-if="unread">（{{ unread }} 未读）</span></button>
+      <button :class="{active: view==='notif'}" @click="go('notif')">通知<span v-if="unread" class="count-pill" :aria-label="unread + ' 条未读'">{{ unread }}</span></button>
       <button :class="{active: view==='publish'}" @click="go('publish')">发布活动</button>
       <span v-if="user" class="user-greet">你好，{{ user.nickname }}（{{ user.account }}）</span>
     </nav>
@@ -17,15 +18,19 @@
     <div v-if="user" class="quick-nav" aria-label="常用入口">
       <button @click="go('my')">我的报名</button>
       <button @click="go('publish')">发活动</button>
-      <button @click="go('notif')">消息<span v-if="unread">（{{ unread }} 未读）</span></button>
+      <button @click="go('notif')">消息<span v-if="unread" class="count-pill" :aria-label="unread + ' 条未读'">{{ unread }}</span></button>
     </div>
-    <div v-if="msg" class="msg">{{ msg }}<button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
+    <div v-if="msg" :key="msg" class="msg" role="status">{{ msg }}<button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
     <div v-if="withdrawNotice" class="msg withdraw-notice"><b>已退出{{ withdrawNotice.title ? '活动「' + withdrawNotice.title + '」' : '' }}。</b>手抖点错了？<button class="primary" @click="resignupFromNotice"><b>点这里重新报名</b></button></div>
 
     <section v-if="!user" class="login-page">
-      <div class="hero-banner"><img src="/img/hero.webp" alt="找个搭子：一起打球、玩桌游、学习" /></div>
-      <h2 class="login-welcome">欢迎来到找个搭子</h2>
-      <p class="meta login-sub">登录或注册后，即可查看活动、报名参加，也可以自己发布活动。</p>
+      <div class="hero">
+        <canvas ref="heroCanvas" class="hero-canvas" aria-hidden="true"></canvas>
+        <div class="hero-copy">
+          <h2 class="hero-title">一个人不想去？<br>找个搭子一起。</h2>
+          <p class="hero-sub">打球、桌游、自习，发一条活动，同校的人就能报名。满员了排候补，有人退出按顺序递补。</p>
+        </div>
+      </div>
       <div class="card login">
       <h3>登录 / 注册新账号</h3>
       <label class="field-label" for="login-account">账号</label>
@@ -49,14 +54,20 @@
       <input id="login-apibase" v-model="apiBase" placeholder="后端地址" @change="saveApiBase" />
       <p class="hint">手机 App 才填后端地址，如 http://192.168.1.5:8080；网页 / PWA 留空，用当前地址。</p>
       </template>
-      <p class="hint">演示账号密码均为 123456，也可注册新账号。</p>
+      <p class="hint">演示账号密码均为 123456；注册新账号的密码须 8–20 位，且同时含字母与数字。</p>
       <p class="hint">{{ seedHint }}</p>
       </div>
     </section>
 
     <section v-if="user && view==='hall'">
-      <div class="hero-banner"><img src="/img/hero.webp" alt="找个搭子：一起打球、玩桌游、学习" /></div>
-      <div class="card">
+      <div class="hero">
+        <canvas ref="heroCanvas" class="hero-canvas" aria-hidden="true"></canvas>
+        <div class="hero-copy">
+          <h2 class="hero-title">今天想做点什么？<br>找个搭子一起去。</h2>
+          <p class="hero-sub">{{ hallSummary }}</p>
+        </div>
+      </div>
+      <div class="card filter-bar">
         <input v-model="q" placeholder="按活动名称、介绍、条件、地点搜索" />
         <select v-model="campus" aria-label="按校区筛选">
           <option value="">全部校区</option><option>望江</option><option>华西</option><option>江安</option><option>其他</option>
@@ -82,11 +93,12 @@
         <p v-if="q">要不要自己发一个？</p>
         <button v-if="q" class="primary" @click="goPublishWithQuery">去发活动</button>
       </div>
-      <div v-for="a in filteredHall" :key="a.id" class="card">
-        <div class="card-cover"><img :src="coverImg(a.id)" alt="" loading="lazy" /></div>
+      <div class="card-grid">
+      <div v-for="(a, i) in filteredHall" :key="a.id" class="card act-card" :style="catStyle(a.category, i)" @pointermove="spot">
+        <div class="card-cover"><img :src="coverImg(a.id)" alt="" loading="lazy" /><span class="cat-tag">{{ a.category }}</span></div>
         <div class="card-head">
           <h3 class="card-title" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="a.status && a.status !== 'OPEN'" class="badge badge-full">{{ statusLabel(a) }}</span></h3>
-          <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" role="img" :aria-label="'正式 ' + a.formal_count + '/' + a.capacity + ' 人'"></canvas>
+          <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" role="img" :aria-label="'正式 ' + a.formal_count + '/' + a.capacity + ' 人'"></canvas>
         </div>
         <p>
           <span class="badge">{{ a.category }}</span><span class="badge">{{ a.location }}</span>
@@ -96,15 +108,16 @@
         <p class="meta card-meta"><span class="nowrap">开始：{{ fmtWeek(a.start_time) }}</span>　<span class="nowrap">组织者：{{ a.organizer_name }}</span></p>
         <button @click="openDetail(a.id)">{{ cardButtonText(a) }}</button>
       </div>
+      </div>
     </section>
 
     <section v-if="user && view==='detail'">
-      <button class="ghost" @click="go(detailFrom)">← 返回{{ detailFrom === 'my' ? '我的活动' : '活动大厅' }}</button>
-      <div v-if="detail" class="card detail-card">
+      <button class="ghost" @click="go(detailFrom)">← 返回{{ { my: '我的活动', notif: '通知' }[detailFrom] || '活动大厅' }}</button>
+      <div v-if="detail" class="card detail-card" :style="catStyle(detail.category, 0)">
         <div class="card-cover detail-cover"><img :src="coverImg(detail.activity_id || detail.id)" alt="" /></div>
         <div class="card-head">
           <h3>详情：{{ detail.title }} <span class="activity-no">#{{ detail.activity_id || detail.id }}</span> <span v-if="detail.status && detail.status !== 'OPEN'" class="badge badge-full">{{ statusLabel(detail) }}</span></h3>
-          <canvas v-if="detail.formal !== undefined && detail.formal !== null && detail.capacity" class="cap-ring" width="112" height="112" :data-formal="detail.formal" :data-cap="detail.capacity" role="img" :aria-label="'正式 ' + detail.formal + '/' + detail.capacity + ' 人'"></canvas>
+          <canvas v-if="detail.formal !== undefined && detail.formal !== null && detail.capacity" class="cap-ring" width="112" height="112" :data-formal="detail.formal" :data-cap="detail.capacity" :data-cat="detail.category" role="img" :aria-label="'正式 ' + detail.formal + '/' + detail.capacity + ' 人'"></canvas>
         </div>
         <p>{{ detail.description }}　条件：{{ detail.conditions }}</p>
         <p class="info-line"><span class="info-label">时间</span><b><span class="nowrap">{{ fmtWeek(detail.start_time) }}</span> – <span class="nowrap">{{ fmtWeek(detail.end_time) }}</span></b><span v-if="durationText(detail)">　{{ durationText(detail) }}</span></p>
@@ -120,7 +133,7 @@
           <p class="hint">报名后组织者仅能看到你的昵称，不会索要或公开你的联系方式。</p>
           <p v-if="isFull(detail)" class="hint">名额已满，报名将进入候补队列，有人退出时按顺序递补。</p>
         </template>
-        <button v-if="user && detail.status !== 'CANCELLED' && detail.participation_id && ['FORMAL','WAITING'].includes(detail.my_status)" class="warn" @click="withdraw(detail.participation_id, detail.activity_id || detail.id, detail.title)">{{ detail.my_status === 'WAITING' ? '放弃候补' : '取消报名' }}</button>
+        <button v-if="user && detail.status !== 'CANCELLED' && detail.participation_id && ['FORMAL','WAITING'].includes(detail.my_status) && !started(detail)" class="warn" @click="withdraw(detail.participation_id, detail.activity_id || detail.id, detail.title)">{{ detail.my_status === 'WAITING' ? '放弃候补' : '取消报名' }}</button>
         <p v-if="user && detail.invitation_id" class="info-line"><span class="info-label">递补邀请</span><b v-if="inviteSecondsLeft(detail.invitation_expires_at) !== undefined && inviteSecondsLeft(detail.invitation_expires_at) !== null">剩余 {{ inviteSecondsLeft(detail.invitation_expires_at) }} 秒，请及时确认</b><b v-else-if="inviteSecondsLeft(detail.invitation_expires_at) === null">邀请已过期</b></p>
         <p v-if="user && detail.invitation_id" class="hint">拒绝后将退出候补队列，如需再排队请重新报名。</p>
         <button v-if="user && detail.invitation_id && inviteSecondsLeft(detail.invitation_expires_at) !== null" class="primary" @click="accept(detail.invitation_id)">接受递补</button>
@@ -167,20 +180,32 @@
             </div>
             <p v-if="!detail.messages.length" class="meta">暂无留言。</p>
           </div>
-          <template v-if="detail.status !== 'CANCELLED'">
+          <template v-if="!['CANCELLED','ENDED'].includes(detail.status)">
             <button class="warn" @click="cancelActivity(detail.id)">取消活动</button>
-            <button v-if="detail.status === 'OPEN' && !deadlinePassed(detail)" class="ghost" @click="openReschedule(detail)">修改时间</button>
-            <button v-if="detail.status === 'OPEN' && deadlinePassed(detail)" class="ghost" disabled>修改时间（报名已截止，不可改时间）</button>
+            <button v-if="detail.status === 'OPEN' && !deadlinePassed(detail)" class="ghost" @click="openReschedule(detail)">修改活动</button>
+            <button v-if="detail.status === 'OPEN' && deadlinePassed(detail)" class="ghost" disabled>修改活动（报名已截止，不可修改）</button>
           </template>
           <div v-if="rescheduleOpen" class="reschedule-box">
-            <h4>修改时间（仅报名截止前）</h4>
+            <h4>修改活动（仅报名截止前）</h4>
+            <label class="field-label" for="edit-title">标题</label>
+            <input id="edit-title" v-model="rescheduleForm.title" maxlength="50" />
+            <label class="field-label" for="edit-category">类别</label>
+            <select id="edit-category" v-model="rescheduleForm.category"><option>羽毛球</option><option>桌游</option><option>学习组</option><option>其他</option></select>
+            <label class="field-label" for="edit-location">地点</label>
+            <input id="edit-location" v-model="rescheduleForm.location" maxlength="100" />
+            <label class="field-label" for="edit-capacity">人数上限</label>
+            <input id="edit-capacity" v-model.number="rescheduleForm.capacity" type="number" min="1" max="100" />
+            <label class="field-label" for="edit-desc">介绍</label>
+            <input id="edit-desc" v-model="rescheduleForm.description" />
+            <label class="field-label" for="edit-cond">参与条件</label>
+            <input id="edit-cond" v-model="rescheduleForm.conditions" />
             <label class="field-label">报名截止</label>
             <div class="dt-row"><input v-model="rescheduleForm.deadline" placeholder="如：2026-11-09 21:00" @blur="normalizeDT('reschedule','deadline')" /><button class="ghost" type="button" @click="openPicker('reschedule','deadline')">📅 选择</button></div>
             <label class="field-label">开始时间</label>
             <div class="dt-row"><input v-model="rescheduleForm.start_time" placeholder="如：2026-11-10 10:00" @blur="normalizeDT('reschedule','start_time')" /><button class="ghost" type="button" @click="openPicker('reschedule','start_time')">📅 选择</button></div>
             <label class="field-label">结束时间</label>
             <div class="dt-row"><input v-model="rescheduleForm.end_time" placeholder="如：2026-11-10 12:00" @blur="normalizeDT('reschedule','end_time')" /><button class="ghost" type="button" @click="openPicker('reschedule','end_time')">📅 选择</button></div>
-            <p class="hint">时间格式：年-月-日 时:分（24 小时制），如 2026-11-09 21:00；只改时间，不改名额与报名记录。</p>
+            <p class="hint">时间格式：年-月-日 时:分（24 小时制），如 2026-11-09 21:00。报名记录保留；人数上限不能低于正式加预留人数，扩容后按候补顺序递补。</p>
             <button class="primary" :disabled="rescheduleBusy" @click="submitReschedule(detail.activity_id || detail.id)">{{ rescheduleBusy ? '提交中…' : '确认修改' }}</button>
             <button class="ghost" @click="rescheduleOpen = false">取消</button>
           </div>
@@ -202,32 +227,32 @@
         <label class="field-label" for="pw-new">新密码</label>
         <input id="pw-new" v-model="pwForm.newPw" type="password" autocomplete="new-password" />
         <button class="primary" :disabled="pwBusy" @click="changePassword">{{ pwBusy ? '提交中…' : '修改密码' }}</button>
-        <p class="hint">新密码须 8–64 位，且含字母与数字；修改后需要重新登录。</p>
+        <p class="hint">新密码须 8–20 位，且同时含字母与数字；修改后需要重新登录。</p>
       </div>
       <div v-if="myTab==='organized'">
-        <div v-for="o in organized" :key="'org-' + o.id" class="card">
+        <div v-for="(o, i) in organized" :key="'org-' + o.id" class="card act-card" :style="catStyle(o.category, i)">
           <h3 class="card-title" @click="openDetail(o.id)">{{ o.title }} <span class="activity-no">#{{ o.id }}</span></h3>
           <p>
             <span class="badge">{{ o.category }}</span><span class="badge">{{ o.location }}</span>
             <span class="badge badge-big">正式 {{ o.formal_count }}/{{ o.capacity }}</span>
             <span class="badge">预留 {{ o.reserved_count }}</span><span class="badge">候补 {{ o.waiting_count }} 人</span>
           </p>
-          <p class="meta card-meta"><span class="nowrap">报名截止：{{ fmtWeek(o.deadline) }}</span>　<span class="nowrap">开始：{{ fmtWeek(o.start_time) }}</span>　状态：{{ o.status }}</p>
+          <p class="meta card-meta"><span class="nowrap">报名截止：{{ fmtWeek(o.deadline) }}</span>　<span class="nowrap">开始：{{ fmtWeek(o.start_time) }}</span>　状态：{{ statusLabel(o) || '报名中' }}</p>
           <button @click="openDetail(o.id)">查看详情</button>
           <button v-if="o.status !== 'CANCELLED'" @click="openRoster(o.id)">查看名单</button>
         </div>
         <p v-if="!organized.length" class="meta">暂无组织的活动。</p>
       </div>
       <div v-else>
-        <div v-for="p in myFiltered" :key="p.id" class="card">
-          <h3>{{ p.title }}</h3>
-          <p class="meta card-meta">状态：{{ statusText(p.status) }}　地点：{{ p.location }}　<span class="nowrap">开始：{{ fmtWeek(p.start_time) }}</span>
+        <div v-for="(p, i) in myFiltered" :key="p.id" class="card act-card" :style="catStyle(p.category, i)">
+          <h3 class="card-title" @click="openDetail(p.activity_id)">{{ p.title }}</h3>
+          <p class="meta card-meta">状态：{{ myStatusText(p) }}　地点：{{ p.location }}　<span class="nowrap">开始：{{ fmtWeek(p.start_time) }}</span>
             <span v-if="p.invitation_expires_at">　请在 <span class="nowrap">{{ fmtWeek(p.invitation_expires_at) }}</span> 前确认</span>
             <span v-if="p.status==='INVITED' && inviteSecondsLeft(p.invitation_expires_at) !== undefined">　<span v-if="inviteSecondsLeft(p.invitation_expires_at) !== null">剩余 {{ inviteSecondsLeft(p.invitation_expires_at) }} 秒</span><span v-else>邀请已过期</span></span>
           </p>
           <p v-if="p.status==='INVITED'" class="hint">拒绝后将退出候补队列，如需再排队请重新报名。</p>
-          <button v-if="['FORMAL','WAITING'].includes(p.status)" class="warn" @click="withdraw(p.id, p.activity_id, p.title)">{{ p.status === 'WAITING' ? '放弃候补' : '取消报名' }}</button>
-          <button v-if="['WITHDRAWN','EXPIRED','CANCELLED'].includes(p.status)" class="primary" @click="resignup(p.activity_id)">重新报名</button>
+          <button v-if="['FORMAL','WAITING'].includes(p.status) && !started(p)" class="warn" @click="withdraw(p.id, p.activity_id, p.title)">{{ p.status === 'WAITING' ? '放弃候补' : '取消报名' }}</button>
+          <button v-if="['WITHDRAWN','EXPIRED','CANCELLED'].includes(p.status) && !closed(p)" class="primary" @click="resignup(p.activity_id)">重新报名</button>
           <button v-if="p.invitation_id && p.status==='INVITED' && inviteSecondsLeft(p.invitation_expires_at) !== null" class="primary" @click="accept(p.invitation_id); loadMy()">接受递补</button>
           <button v-if="p.invitation_id && p.status==='INVITED' && inviteSecondsLeft(p.invitation_expires_at) !== null" class="warn" @click="reject(p.invitation_id); loadMy()">拒绝递补</button>
         </div>
@@ -277,7 +302,8 @@
         <div v-if="expandedGroups.has(g.key)">
           <p v-for="(n, i) in g.items" :key="'fold-' + n.id" class="meta"><b>{{ notifTypeText(n.type) }}</b>　第 {{ i + 1 }} 条　{{ n.content }}　<span class="nowrap">{{ fmtWeekSec(n.created_at) }}</span></p>
         </div>
-        <p class="meta"><span class="nowrap">{{ fmtWeek(g.latest.created_at) }}</span>　<span v-if="!g.latest.read_at" class="unread">未读</span><span v-else>已读</span></p>
+        <p class="meta"><span class="nowrap">{{ fmtWeek(g.latest.created_at) }}</span>　<span v-if="!g.latest.read_at" class="unread">未读</span><span v-else>已读</span>
+          <button v-if="g.latest.activity_id || !g.latest.read_at" class="ghost notif-open" @click="openNotif(g.latest)">{{ g.latest.activity_id ? '查看活动' : '标为已读' }}</button></p>
       </div>
       <p v-if="!groupedNotifs.length" class="meta">暂无通知。</p>
     </section>
@@ -354,6 +380,10 @@ const hall = ref([]), detail = ref(null), mine = ref([]), organized = ref([]), n
 const q = ref(''), category = ref(''), timeSlot = ref('')
 // 任务 9：深色模式开关（localStorage 'theme' 持久化，默认浅色）。
 const darkMode = ref(localStorage.getItem('theme') === 'dark')
+// 配色方案（与深色模式独立组合，localStorage 'accent' 持久化）。
+const ACCENTS = { violet: '星紫', lagoon: '湖青', sunset: '晚霞' }
+const accent = ref(ACCENTS[localStorage.getItem('accent')] ? localStorage.getItem('accent') : 'violet')
+const heroCanvas = ref(null)
 // 任务 4：演示模式开关。普通用户默认看不到页脚恢复按钮；演示时在地址后加
 // ?demo=1 一次即可开启（写入 localStorage 'demoMode'），页脚出现恢复入口与退出按钮。
 const demoMode = ref(localStorage.getItem('demoMode') === '1')
@@ -380,7 +410,7 @@ const pwForm = ref({ oldPw: '', newPw: '' })
 const pwBusy = ref(false)
 // 任务 2：改时间表单（组织者视角，仅报名截止前）。
 const rescheduleOpen = ref(false)
-const rescheduleForm = ref({ deadline: '', start_time: '', end_time: '' })
+const rescheduleForm = ref({ title: '', category: '其他', location: '', capacity: 4, description: '', conditions: '', deadline: '', start_time: '', end_time: '' })
 const rescheduleBusy = ref(false)
 // 任务 12：自定义日期时间选择器状态（target: 'form' 发布表单 | 'reschedule' 改时间）。
 const picker = ref(null)
@@ -399,7 +429,11 @@ function saveApiBase() { localStorage.setItem('apiBase', apiBase.value.trim()) }
 async function api(path, method = 'GET', body) {
   const r = await fetch((apiBase.value.trim().replace(/\/$/, '') || '') + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined })
   const j = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(j.error || ('请求失败 ' + r.status))
+  if (!r.ok) {
+    // 会话空闲 30 分钟后服务端作废（SRS §7.1），回到登录页并说明原因。
+    if (j.error === '未登录' && user.value) { logout(); throw new Error('登录已过期，请重新登录') }
+    throw new Error(j.error || ('请求失败 ' + r.status))
+  }
   return j
 }
 function statusText(s) {
@@ -501,9 +535,76 @@ function notifTypeText(t) { return t === '变更' ? '时间变更' : t }
 // 任务 9：深色模式切换（只用 REA v4 深色 token，见 style.css body.dark）。
 function applyTheme() {
   document.body.classList.toggle('dark', darkMode.value)
+  document.body.dataset.accent = accent.value
   localStorage.setItem('theme', darkMode.value ? 'dark' : 'light')
+  localStorage.setItem('accent', accent.value)
 }
-function toggleTheme() { darkMode.value = !darkMode.value; applyTheme(); drawCapRings() }
+function cycleAccent() {
+  const keys = Object.keys(ACCENTS)
+  accent.value = keys[(keys.indexOf(accent.value) + 1) % keys.length]
+  applyTheme(); drawCapRings(false)
+}
+// 类别色：每个类别一套主色，卡片、名额环、标签共用（CSS 变量 --cat）。
+const CAT_COLORS = { 羽毛球: '#12b886', 桌游: '#e64980', 学习组: '#4c6ef5', 其他: '#f59f00' }
+function catStyle(category, i) { return { '--cat': CAT_COLORS[category] || CAT_COLORS['其他'], '--i': i } }
+// 卡片聚光：指针位置写进 CSS 变量，由 CSS 画跟随光斑。
+function spot(e) {
+  const r = e.currentTarget.getBoundingClientRect()
+  e.currentTarget.style.setProperty('--mx', (e.clientX - r.left) + 'px')
+  e.currentTarget.style.setProperty('--my', (e.clientY - r.top) + 'px')
+}
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// 首屏星图：四种类别色的小点缓慢漂移，彼此靠近时连线——一个人找到搭子的样子。
+// 指针附近的点会被吸过来；页面隐藏时暂停；减少动态效果时只画一帧。
+let heroStop = null
+function startConstellation(cv) {
+  if (heroStop) heroStop()
+  if (!cv) return
+  const ctx = cv.getContext('2d'), colors = Object.values(CAT_COLORS)
+  let w = 0, h = 0, raf = 0, pointer = null
+  const dots = []
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    w = cv.clientWidth; h = cv.clientHeight
+    cv.width = w * dpr; cv.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const want = Math.round(Math.min(70, w * h / 5200))
+    while (dots.length < want) dots.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - .5) * .35, vy: (Math.random() - .5) * .35, r: 1.6 + Math.random() * 2.4, c: colors[dots.length % 4] })
+    dots.length = want
+  }
+  function frame() {
+    ctx.clearRect(0, 0, w, h)
+    for (const d of dots) {
+      if (pointer) { const dx = pointer.x - d.x, dy = pointer.y - d.y, q = dx * dx + dy * dy; if (q < 26000) { d.vx += dx / 9000; d.vy += dy / 9000 } }
+      d.vx *= .985; d.vy *= .985; d.x += d.vx; d.y += d.vy
+      if (d.x < 0 || d.x > w) d.vx *= -1
+      if (d.y < 0 || d.y > h) d.vy *= -1
+    }
+    for (let i = 0; i < dots.length; i++) for (let j = i + 1; j < dots.length; j++) {
+      const a = dots[i], b = dots[j], q = (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+      if (q < 9000) {
+        const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
+        g.addColorStop(0, a.c); g.addColorStop(1, b.c)
+        ctx.globalAlpha = (1 - q / 9000) * .55; ctx.strokeStyle = g; ctx.lineWidth = 1.1
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke()
+      }
+    }
+    ctx.globalAlpha = 1
+    for (const d of dots) { ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill() }
+    if (!reduceMotion() && !document.hidden) raf = requestAnimationFrame(frame)
+  }
+  const onMove = e => { const r = cv.getBoundingClientRect(); pointer = { x: e.clientX - r.left, y: e.clientY - r.top } }
+  const onLeave = () => { pointer = null }
+  const onVis = () => { cancelAnimationFrame(raf); if (!document.hidden) frame() }
+  const ro = new ResizeObserver(() => { resize(); if (reduceMotion()) frame() })
+  ro.observe(cv)
+  const host = cv.parentElement
+  host.addEventListener('pointermove', onMove); host.addEventListener('pointerleave', onLeave)
+  document.addEventListener('visibilitychange', onVis)
+  resize(); frame()
+  heroStop = () => { cancelAnimationFrame(raf); ro.disconnect(); host.removeEventListener('pointermove', onMove); host.removeEventListener('pointerleave', onLeave); document.removeEventListener('visibilitychange', onVis); heroStop = null }
+}
+watch(heroCanvas, cv => startConstellation(cv))
+function toggleTheme() { darkMode.value = !darkMode.value; applyTheme(); drawCapRings(false) }
 // 任务 4：退出演示模式（恢复按钮随之隐藏，功能本身保留，?demo=1 可再开）。
 function exitDemoMode() { demoMode.value = false; localStorage.removeItem('demoMode') }
 // 任务 2：报名是否可点——状态是前后端唯一口径（任务 1 定方案 (a) 后，
@@ -512,6 +613,13 @@ function deadlinePassed(a) {
   if (!a || !a.deadline) return false
   return parseShanghai(a.deadline) < nowTick.value
 }
+// 活动已开始后不能退出（SRS §3.3.5.4）；已结束 / 已取消或报名已截止的记录不再提供重新报名。
+function started(a) { return !!a?.start_time && parseShanghai(a.start_time) <= nowTick.value }
+const isOver = s => s === 'ENDED' || s === 'CANCELLED'
+function closed(p) { return isOver(p.activity_status) || deadlinePassed(p) }
+// 截止时仍在候补、未获名额（SRS §3.3.7.2）：留在「候补」页给出结果说明，不显示排名。
+function missedByDeadline(p) { return p.status === 'EXPIRED' && deadlinePassed(p) && !isOver(p.activity_status) }
+function myStatusText(p) { return missedByDeadline(p) ? '报名已截止，未获得名额' : statusText(p.status) }
 function canSignup(a) {
   if (!a) return false
   return a.status === 'OPEN' && !deadlinePassed(a)
@@ -588,6 +696,13 @@ const seedHint = computed(() => {
   const scope = (q.value || timeSlot.value || category.value || campus.value) ? '当前筛选' : '当前大厅'
   return `${scope} ${filteredHall.value.length} 个活动：${items.join('；')}。`
 })
+const hallSummary = computed(() => {
+  if (hallLoading.value) return '正在看看大家都约了什么…'
+  const open = hall.value.filter(canSignup)
+  if (!open.length) return '现在还没有可报名的活动，发一个，等人来找你。'
+  const seats = open.reduce((n, a) => n + Math.max(0, a.capacity - (a.formal_count || 0) - (a.reserved_count || 0)), 0)
+  return `${open.length} 个活动正在招人，还空着 ${seats} 个名额。`
+})
 const emptyHint = computed(() => {
   if (q.value) return `没有找到含「${q.value}」的活动，换个关键词试试`
   if (campus.value) return `「${campus.value}」校区暂无活动，换个校区试试`
@@ -636,9 +751,11 @@ const filteredHall = computed(() => {
 })
 // 任务 15：「我的活动」四个视图（SRS §3.3.7 / SDD CEM-06 的文档要求视图）。
 const myFiltered = computed(() => {
-  if (myTab.value === 'signed') return mine.value.filter(p => p.status === 'FORMAL')
-  if (myTab.value === 'waiting') return mine.value.filter(p => ['WAITING', 'INVITED'].includes(p.status))
-  if (myTab.value === 'history') return mine.value.filter(p => ['WITHDRAWN', 'EXPIRED', 'CANCELLED'].includes(p.status))
+  // 已报名：当前正式且活动未结束、未取消（SDD 4.1）；历史：活动已结束 / 已取消，或本人已退出 / 过期。
+  if (myTab.value === 'signed') return mine.value.filter(p => p.status === 'FORMAL' && !isOver(p.activity_status))
+  if (myTab.value === 'waiting') return mine.value.filter(p => ['WAITING', 'INVITED'].includes(p.status) || missedByDeadline(p))
+  if (myTab.value === 'history') return mine.value.filter(p => isOver(p.activity_status)
+    || (['WITHDRAWN', 'EXPIRED', 'CANCELLED'].includes(p.status) && !missedByDeadline(p)))
   return mine.value
 })
 const myEmptyText = computed(() => ({
@@ -852,28 +969,40 @@ function coverImg(id) {
 }
 // Canvas 名额环：正式/容量画成圆环，中心写数字；深色模式换配色。
 // 画布属性 112（CSS 56，2x 清晰度），按 data-formal / data-cap 画。
-function drawCapRings() {
-  const dark = darkMode.value
-  document.querySelectorAll('canvas.cap-ring').forEach(cv => {
+// 名额环：正式/容量画成渐变圆弧（类别色 → 主题色），出现时从 0 弹性转到当前比例，中心数字同步递增。
+function drawCapRings(animate = true) {
+  const css = getComputedStyle(document.body)
+  const track = css.getPropertyValue('--line').trim(), ink = css.getPropertyValue('--ink').trim()
+  const brand = css.getPropertyValue('--brand').trim()
+  const still = !animate || reduceMotion()
+  document.querySelectorAll('canvas.cap-ring').forEach((cv, idx) => {
     const formal = Number(cv.dataset.formal), cap = Number(cv.dataset.cap)
     if (!cap || Number.isNaN(formal)) return
-    const ctx = cv.getContext('2d')
-    const s = cv.width
-    ctx.clearRect(0, 0, s, s)
-    const cx = s / 2, cy = s / 2, r = s / 2 - 9
-    ctx.lineWidth = 10
-    ctx.strokeStyle = dark ? 'rgba(240,239,236,0.18)' : 'rgba(20,20,19,0.12)'
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke()
-    const frac = Math.min(1, formal / cap)
-    if (frac > 0) {
-      ctx.strokeStyle = '#D97757'
-      ctx.lineCap = 'round'
-      ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke()
+    const ctx = cv.getContext('2d'), s = cv.width, cx = s / 2, cy = s / 2, r = s / 2 - 10
+    const target = Math.min(1, formal / cap), color = CAT_COLORS[cv.dataset.cat] || brand
+    const t0 = performance.now() + idx * 60, dur = 900
+    // easeOutBack：略微冲过目标再回落，像指针归位。
+    const ease = t => { const c = 1.6; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2 }
+    function paint(now) {
+      const t = still ? 1 : Math.min(1, Math.max(0, (now - t0) / dur))
+      const frac = target * ease(t)
+      ctx.clearRect(0, 0, s, s)
+      ctx.lineWidth = 11; ctx.lineCap = 'round'
+      ctx.strokeStyle = track
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke()
+      if (frac > 0.001) {
+        const g = ctx.createLinearGradient(0, 0, s, s)
+        g.addColorStop(0, color); g.addColorStop(1, brand)
+        ctx.strokeStyle = g
+        ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke()
+      }
+      ctx.fillStyle = ink
+      ctx.font = '700 28px Bahnschrift, "DIN Alternate", system-ui, sans-serif'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(Math.round(formal * Math.min(1, t * 1.2)) + '/' + cap, cx, cy + 1)
+      if (t < 1) requestAnimationFrame(paint)
     }
-    ctx.fillStyle = dark ? '#f0efec' : '#141413'
-    ctx.font = '600 26px system-ui, sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(formal + '/' + cap, cx, cy + 1)
+    paint(performance.now())
   })
 }
 async function loadHall() {
@@ -884,13 +1013,13 @@ async function loadHall() {
     // 后端 q 只按标题 LIKE，发过去会把介绍/条件命中的活动先筛掉。
     if (category.value) params.set('category', category.value)
     hall.value = await api('/api/activities?' + params.toString())
-  } catch (e) { loadError.value = friendlyErr(e); hall.value = [] } finally { hallLoading.value = false; await nextTick(); drawCapRings() }
+  } catch (e) { loadError.value = friendlyErr(e); hall.value = [] } finally { hallLoading.value = false }
 }
 async function retryHall() { loadHall() }
 async function openDetail(id) {
   try {
     // 记录从哪来（大厅 / 我的活动），详情页返回时回到原地。
-    if (view.value !== 'detail') detailFrom.value = view.value === 'my' ? 'my' : 'hall'
+    if (view.value !== 'detail') detailFrom.value = ['my', 'notif'].includes(view.value) ? view.value : 'hall'
     detail.value = await api('/api/activities/' + id); msg.value = ''
     // 任务 17（2026-11-10）：非组织者视角拉取本人发过的留言及组织者回复；
     // 组织者走名单视图的全部留言，不拉此接口。
@@ -969,6 +1098,13 @@ async function reject(id) { try { await api('/api/invitations/' + id + '/reject'
 async function loadMy() { try { mine.value = await api('/api/my') } catch (e) { msg.value = e.message } }
 async function loadOrganized() { try { organized.value = await api('/api/my/organized') } catch (e) { msg.value = e.message } }
 async function loadNotif() { try { const j = await api('/api/notifications'); notifs.value = j.list; unread.value = j.unread } catch (e) { msg.value = e.message } }
+// 打开单条通知：先标为已读（SRS §3.3.8.5），有关联活动再进详情。
+async function openNotif(n) {
+  if (!n.read_at) {
+    try { await api('/api/notifications/' + n.id + '/read', 'POST'); n.read_at = new Date().toISOString(); unread.value = Math.max(0, unread.value - 1) } catch (e) { msg.value = friendlyErr(e) }
+  }
+  if (n.activity_id) openDetail(n.activity_id)
+}
 async function readAll() { await api('/api/notifications/read-all', 'POST'); loadNotif() }
 async function cancelActivity(id) {
   if (!confirm('确认取消该活动吗？')) return
@@ -1012,6 +1148,8 @@ async function publish() {
 // 任务 2：改时间入口（组织者视角，仅报名截止前）。预填当前时间（显示格式）。
 function openReschedule(d) {
   rescheduleForm.value = {
+    title: d.title, category: d.category, location: d.location, capacity: d.capacity,
+    description: d.description || '', conditions: d.conditions || '',
     deadline: parseDTInput(d.deadline) || '',
     start_time: parseDTInput(d.start_time) || '',
     end_time: parseDTInput(d.end_time) || '',
@@ -1030,11 +1168,11 @@ async function submitReschedule(id) {
     const deadline = toApiDT(rescheduleForm.value.deadline)
     const start = toApiDT(rescheduleForm.value.start_time)
     const end = toApiDT(rescheduleForm.value.end_time)
-    // 后端 reschedule 接口要带秒的 T 格式（见 changes.md 接口约定）。
-    await api('/api/activities/' + id + '/reschedule', 'POST', { deadline: deadline + ':00', start_time: start + ':00', end_time: end + ':00' })
+    // 修改活动（PUT /api/activities/{id}），时间用带秒的 T 格式。
+    await api('/api/activities/' + id, 'PUT', { ...rescheduleForm.value, deadline: deadline + ':00', start_time: start + ':00', end_time: end + ':00' })
     rescheduleOpen.value = false
     await openDetail(id)
-    msg.value = '时间已修改，参与者已收到变更通知'
+    msg.value = '活动已修改，参与者已收到变更通知'
     const snapMsg = msg.value
     setTimeout(() => { if (msg.value === snapMsg) msg.value = '' }, 5000)
     loadHall()
@@ -1107,6 +1245,9 @@ watch(nowTick, () => {
     openDetail(detail.value.activity_id || detail.value.id).catch(() => {})
   }
 })
+// 大厅卡片出现或筛选变化后重画名额环。旧做法只在 loadHall 结束时画一次：刷新页面时
+// 大厅先于 /api/me 返回，卡片尚未渲染，名额环一直是空的。
+watch(() => [view.value, user.value, filteredHall.value], async () => { await nextTick(); drawCapRings() })
 onMounted(async () => {
   // 任务 8/18：每秒刷新时钟，驱动倒计时显示。
   tickTimer = setInterval(() => { nowTick.value = Date.now() }, 1000)
