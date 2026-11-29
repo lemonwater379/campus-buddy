@@ -35,13 +35,13 @@ def mine_for(t, aid):
 try:
     _tok = login("organizer")
 except AssertionError:
-    req("POST", "/register", body={"account": "auditboot", "password": "12345678", "nickname": "审计"})
+    req("POST", "/register", body={"account": "auditboot", "password": "abc12345", "nickname": "审计"})
     _tok = login("auditboot", "12345678")
 assert req("POST", "/demo/reset", token=_tok).get("ok"), "reset failed"
 # 1 注册新用户（前端新增的注册入口对应的接口）
-r = req("POST", "/register", body={"account": "newuser1", "password": "12345678", "nickname": "新同学"})
+r = req("POST", "/register", body={"account": "newuser1", "password": "abc12345", "nickname": "新同学"})
 check("注册新用户", r.get("ok") is True, str(r))
-dup = req("POST", "/register", body={"account": "newuser1", "password": "12345678"})
+dup = req("POST", "/register", body={"account": "newuser1", "password": "abc12345"})
 check("重复账号注册被拒绝", dup.get("ok") is False, str(dup))
 org = login("organizer"); u1 = login("newuser1", "12345678")
 d1, d2, d3 = login("demo01"), login("demo02"), login("demo03")

@@ -42,6 +42,8 @@ public class SweepService {
         for (Long id : expired) {
             try { buddy.expireOne(id); } catch (Exception e) { /* 下一轮重试 */ }
         }
+        // 报名截止收尾：剩余待确认邀请失效，候补与待确认参与记为过期（SRS §3.3.11.1）。
+        try { buddy.closeAtDeadline(now); } catch (Exception e) { /* 下一轮重试 */ }
         // 任务 8：白天补发夜间暂缓的递补邀请（夜间空缺等白天补发给候补第 1 名）。
         // backfillDaytimeInvites 内部先判白天，夜间直接返回。
         try { buddy.backfillDaytimeInvites(now); } catch (Exception e) { /* 下一轮重试 */ }

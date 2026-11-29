@@ -116,7 +116,7 @@ public class BuddyService {
      *  同时统一 toString() 的输出格式（ISO），两库返回的 JSON 时间格式一致。
      *  只做类型归一化，不做时区转换：Timestamp 按 JVM 默认时区（东八区）解读，
      *  得到的即库里存的东八区墙钟原值。 */
-    private static LocalDateTime asLocalDateTime(Object v) {
+    public static LocalDateTime asLocalDateTime(Object v) {
         if (v instanceof LocalDateTime ldt) return ldt;
         if (v instanceof Timestamp t) return t.toLocalDateTime();
         if (v instanceof java.util.Date d) return new Timestamp(d.getTime()).toLocalDateTime();
@@ -174,6 +174,15 @@ public class BuddyService {
                 "WHERE p.activity_id=? AND i.status='PENDING' AND i.expires_at > ?",
                 Integer.class, activityId, ts(now));
     }
+
+    /** 大厅 / 我发布的活动共用的人数列（别名 a 为活动表）。含一个占位符：当前服务器时间。
+     *  预留数用 Java 侧时间而非数据库 now()：部署库时区可能是 UTC（见 Dockerfile 注释），
+     *  用 now() 会把东八区墙钟的未过期邀请算错。 */
+    public static final String COUNT_COLUMNS =
+            "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='FORMAL') AS formal_count, " +
+            "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='WAITING') AS waiting_count, " +
+            "(SELECT COUNT(*) FROM invitation i JOIN participation p ON p.id=i.participation_id " +
+            " WHERE p.activity_id=a.id AND i.status='PENDING' AND i.expires_at > ?) AS reserved_count ";
 
     private int waitingCount(long activityId) {
         return jdbc.queryForObject(
@@ -304,7 +313,10 @@ public class BuddyService {
         String st = (String) part.get("status");
         long activityId = ((Number) part.get("activity_id")).longValue();
         // 锁定活动行，保证退出与递补在同一事务内完成，不出现“名额已释放、邀请未发出”的窗口
-        jdbc.queryForMap("SELECT id FROM activity WHERE id=? FOR UPDATE", activityId);
+        var actLock = jdbc.queryForMap("SELECT start_time FROM activity WHERE id=? FOR UPDATE", activityId);
+        // SRS §3.3.5.4：取消报名的前置条件是活动未开始；已开始 / 已结束的记录保留原样。
+        if (!now.isBefore(asLocalDateTime(actLock.get("start_time"))))
+            throw new IllegalStateException("活动已开始，不能再退出");
         if (st.equals("FORMAL")) {
             jdbc.update("UPDATE participation SET status='WITHDRAWN', updated_at=? WHERE id=?", ts(now), participationId);
             promote(activityId, now);
@@ -335,7 +347,31 @@ public class BuddyService {
         return detail(activityId, userId);
     }
 
-    @Transactional
+    /** 过期收尾（扫描任务与确认接口共用）：调用方已锁参与记录。条件更新抢占邀请终态，
+     *  抢到才改参与状态、撤去原邀请未读、发过期通知并顺延。返回 null 表示已被另一方处理，
+     *  否则返回当时是否还有下一位候补。 */
+    private Boolean settleExpired(long invitationId, long partId, long activityId, long userId, LocalDateTime now) {
+        int changed = jdbc.update(
+                "UPDATE invitation SET status='EXPIRED' WHERE id=? AND status='PENDING' AND expires_at <= ?",
+                invitationId, ts(now));
+        if (changed != 1) return null;
+        jdbc.update("UPDATE participation SET status='EXPIRED', updated_at=? WHERE id=?", ts(now), partId);
+        String title = jdbc.queryForObject("SELECT title FROM activity WHERE id=?", String.class, activityId);
+        jdbc.update("UPDATE notification SET read_at=? WHERE invitation_id=? AND type='邀请' AND read_at IS NULL",
+                ts(now), invitationId);
+        // 按当时有无下一位有效候补区分文案（参与记录已置 EXPIRED，不计入 waitingCount）。
+        boolean hasNext = waitingCount(activityId) > 0;
+        notify(userId, activityId, invitationId, "邀请",
+                hasNext
+                        ? "活动「" + title + "」的递补邀请已过期，名额已顺延至下一位候补。"
+                        : "活动「" + title + "」的递补邀请已过期，名额已空出，可重新报名。",
+                "notify:expired:" + invitationId);
+        promote(activityId, now);
+        return hasNext;
+    }
+
+    /** 过期确认时抛出的业务异常不回滚：过期收尾与顺延已写入，须随事务提交（SRS §3.3.6.5）。 */
+    @Transactional(noRollbackFor = IllegalStateException.class)
     public Map<String, Object> respondInvitation(long invitationId, long userId, boolean accept) {
         LocalDateTime now = LocalDateTime.now();
         // 锁顺序必须全局一致：participation -> invitation -> activity。
@@ -355,15 +391,12 @@ public class BuddyService {
             return Map.of("invitation_status", inv.get("status"), "note", "该邀请已被处理，返回当前结果");
         }
         LocalDateTime expires = asLocalDateTime(inv.get("expires_at"));
-        if (!now.isBefore(expires) && !now.isEqual(expires)) {
-            // 确认接口先于扫描任务到达时，也必须按实际过期时刻拒绝（SRS 3.3.6.5）
-            jdbc.update("UPDATE invitation SET status='EXPIRED' WHERE id=?", invitationId);
-            jdbc.update("UPDATE participation SET status='EXPIRED', updated_at=? WHERE id=?",
-                    ts(now), part.get("id"));
-            // 任务 11（2026-11-10）：与 expireOne 同口径，按当时有无下一位候补区分文案。
-            boolean hasNext = waitingCount(activityId) > 0;
-            promote(activityId, now);
-            throw new IllegalStateException(hasNext ? "邀请已过期，已顺延至下一位候补" : "邀请已过期，名额已空出，可重新报名");
+        if (!now.isBefore(expires)) {
+            // 确认接口先于扫描任务到达时，也必须按实际过期时刻拒绝；到期瞬间即视为过期，
+            // 与扫描任务 expires_at <= now 同一口径（SRS §3.3.6.5、§5.2）。
+            Boolean hasNext = settleExpired(invitationId, partId0, activityId, userId, now);
+            throw new IllegalStateException(Boolean.TRUE.equals(hasNext)
+                    ? "邀请已过期，已顺延至下一位候补" : "邀请已过期，名额已空出，可重新报名");
         }
         if (accept) {
             int changed = jdbc.update(
@@ -375,9 +408,12 @@ public class BuddyService {
             // 任务 4：接受递补邀请后，原邀请通知标已读（与过期情形 expireOne 一致）。
             jdbc.update("UPDATE notification SET read_at=? WHERE invitation_id=? AND type='邀请' AND read_at IS NULL",
                     ts(now), invitationId);
-            // 任务 2：递补确认通知组织者（SDD §6.8 矩阵）。
+            // 递补确认成功：本人收到报名成功通知（SRS §3.3.8.1），组织者收到确认通知（SDD §6.8）。
             var actA = jdbc.queryForMap(
                     "SELECT organizer_id, title, location, start_time, end_time FROM activity WHERE id=?", activityId);
+            notify(userId, activityId, invitationId, "报名",
+                    "你已确认递补，成功报名活动「" + actA.get("title") + "」，" + activityWhenWhere(actA) + "。",
+                    "notify:accept:" + invitationId);
             notifyOrganizer(((Number) actA.get("organizer_id")).longValue(), userId, activityId, "报名",
                     "「" + nickname(userId) + "」已确认参加活动「" + actA.get("title") + "」，" + activityWhenWhere(actA) + "。",
                     "notify:org:accept:" + invitationId);
@@ -401,28 +437,20 @@ public class BuddyService {
         var inv0 = jdbc.queryForMap("SELECT participation_id FROM invitation WHERE id=?", invitationId);
         long partId = ((Number) inv0.get("participation_id")).longValue();
         var part = jdbc.queryForMap("SELECT activity_id, user_id FROM participation WHERE id=? FOR UPDATE", partId);
-        long activityId = ((Number) part.get("activity_id")).longValue();
-        long userId = ((Number) part.get("user_id")).longValue();
-        int changed = jdbc.update(
-                "UPDATE invitation SET status='EXPIRED' WHERE id=? AND status='PENDING' AND expires_at <= ?",
-                invitationId, ts(now));
-        if (changed != 1) return false;
-        jdbc.update("UPDATE participation SET status='EXPIRED', updated_at=? WHERE id=?", ts(now), partId);
-        // 任务 3-3：邀请过期要让被邀请人知道。原邀请通知标为已读（不再挂「未读」），
-        // 再发一条过期通知。类型用 '邀请'（notification 表 CHECK 允许，不改表）。
-        String title = jdbc.queryForObject("SELECT title FROM activity WHERE id=?", String.class, activityId);
-        jdbc.update("UPDATE notification SET read_at=? WHERE invitation_id=? AND type='邀请' AND read_at IS NULL",
-                ts(now), invitationId);
-        // 任务 11（2026-11-10）：按当时有无下一位有效候补区分文案——有下一位才写顺延，
-        // 无人写「名额已空出，可重新报名」（参与记录已置 EXPIRED，不计入 waitingCount）。
-        boolean hasNext = waitingCount(activityId) > 0;
-        notify(userId, activityId, invitationId, "邀请",
-                hasNext
-                        ? "活动「" + title + "」的递补邀请已过期，名额已顺延至下一位候补。"
-                        : "活动「" + title + "」的递补邀请已过期，名额已空出，可重新报名。",
-                "notify:expired:" + invitationId);
-        promote(activityId, now);
-        return true;
+        return settleExpired(invitationId, partId,
+                ((Number) part.get("activity_id")).longValue(), ((Number) part.get("user_id")).longValue(), now) != null;
+    }
+
+    /** 报名截止收尾（SRS §3.3.11.1、SDD 截止收尾）：截止后仍待确认的邀请记为失效，
+     *  剩余候补与待确认参与记为过期，此后「我的候补」显示“报名已截止，未获得名额”。
+     *  先于本方法执行的超时扫描已把 expires_at 早于截止的邀请记为 EXPIRED。可重复执行。 */
+    @Transactional
+    public void closeAtDeadline(LocalDateTime now) {
+        String closed = "SELECT id FROM activity WHERE deadline <= ? AND status <> 'CANCELLED'";
+        jdbc.update("UPDATE invitation SET status='INVALID' WHERE status='PENDING' AND participation_id IN " +
+                "(SELECT p.id FROM participation p WHERE p.activity_id IN (" + closed + "))", ts(now));
+        jdbc.update("UPDATE participation SET status='EXPIRED', updated_at=? WHERE status IN ('WAITING','INVITED') " +
+                "AND activity_id IN (" + closed + ")", ts(now), ts(now));
     }
 
     /** 任务 1（2026-11-09，P0）：组织者取消活动时给全部受影响成员发取消通知。
@@ -436,14 +464,15 @@ public class BuddyService {
     public Map<String, Object> cancelActivity(long activityId, long userId) {
         LocalDateTime now = LocalDateTime.now();
         var act = jdbc.queryForMap(
-                "SELECT organizer_id, title, location, start_time, end_time FROM activity WHERE id=?", activityId);
+                "SELECT organizer_id, title, location, status, start_time, end_time FROM activity WHERE id=?", activityId);
         if (!Objects.equals(((Number) act.get("organizer_id")).longValue(), userId))
             throw new IllegalStateException("只有组织者可以取消活动");
-        var recipients = jdbc.queryForList(
-                "SELECT user_id FROM participation WHERE activity_id=? AND status IN ('FORMAL','WAITING','INVITED')",
-                activityId);
+        // SRS §3.3.4.2：重复取消不重复处理；已结束的活动不能再取消（按实际结束时间判断）。
+        if ("CANCELLED".equals(act.get("status"))) return Map.of("ok", true);
+        if ("ENDED".equals(act.get("status")) || !now.isBefore(asLocalDateTime(act.get("end_time"))))
+            throw new IllegalStateException("活动已结束，不能取消");
         // 与 respondInvitation / withdraw 保持同一锁顺序：先锁参与记录，再改邀请。
-        jdbc.queryForList("SELECT id FROM participation WHERE activity_id=? " +
+        var recipients = jdbc.queryForList("SELECT user_id, status FROM participation WHERE activity_id=? " +
                 "AND status IN ('FORMAL','WAITING','INVITED') FOR UPDATE", activityId);
         jdbc.update("UPDATE activity SET status='CANCELLED', updated_at=? WHERE id=?",
                 ts(now), activityId);
@@ -454,34 +483,88 @@ public class BuddyService {
         String title = (String) act.get("title");
         for (var p : recipients) {
             long uid = ((Number) p.get("user_id")).longValue();
+            // SRS §3.3.8.4：取消时说明原邀请作废。
+            String voided = "INVITED".equals(p.get("status")) ? "你收到的递补邀请同时作废。" : "";
             notify(uid, activityId, null, "取消",
-                    "活动「" + title + "」已取消，原定时间 " + range + "，地点 " + act.get("location") + "。",
+                    "活动「" + title + "」已取消，原定时间 " + range + "，地点 " + act.get("location") + "。" + voided,
                     "notify:cancel:" + activityId + ":" + uid);
         }
         return Map.of("ok", true);
     }
 
-    /** 任务 2（2026-11-09，P0）：组织者报名截止前改活动时间（开始 / 结束 / 截止）。
-     *  SRS 表 3.3-1 R5：活动信息、容量、时间仅在报名截止前可改；修改后仍须满足
+    public static final Set<String> CATEGORIES = Set.of("羽毛球", "桌游", "学习组", "其他");
+
+    private static Object pick(Map<String, Object> body, Map<String, Object> base, String key) {
+        return body.containsKey(key) ? body.get(key) : base.get(key);
+    }
+
+    private static int len(String s) { return s.codePointCount(0, s.length()); }
+
+    private static LocalDateTime asTime(Object v) {
+        return v instanceof String s ? LocalDateTime.parse(s) : asLocalDateTime(v);
+    }
+
+    /** 创建与修改共用的活动字段校验（SRS 第 4.1.2 节约束）。请求未带的字段取 base：
+     *  创建时 base 只有默认值，修改时 base 为活动原值。时间为东八区墙钟，直接存取不换算。 */
+    public static Map<String, Object> activityFields(Map<String, Object> body, Map<String, Object> base) {
+        String title = pick(body, base, "title") instanceof String s ? s : null;
+        if (title == null || title.isBlank() || len(title) > 50)
+            throw new IllegalStateException("标题需为 1-50 字");
+        String location = pick(body, base, "location") instanceof String s ? s : null;
+        if (location == null || location.isBlank() || len(location) > 100)
+            throw new IllegalStateException("地点需为 1-100 字");
+        Integer capacity = null;
+        Object capRaw = pick(body, base, "capacity");
+        if (capRaw instanceof Number n) capacity = n.intValue();
+        else if (capRaw instanceof String s) {
+            try { capacity = Integer.parseInt(s.trim()); } catch (NumberFormatException ignored) { }
+        }
+        if (capacity == null || capacity < 1 || capacity > 100)
+            throw new IllegalStateException("人数上限需为 1-100");
+        String category = pick(body, base, "category") instanceof String s ? s : "其他";
+        if (!CATEGORIES.contains(category)) throw new IllegalStateException("类别不合法");
+        String description = pick(body, base, "description") instanceof String s ? s : "";
+        String conditions = pick(body, base, "conditions") instanceof String s ? s : "";
+        if (len(description) > 2000) throw new IllegalStateException("介绍不能超过 2000 字");
+        if (len(conditions) > 500) throw new IllegalStateException("参与条件不能超过 500 字");
+        LocalDateTime deadline, start, end;
+        try {
+            deadline = asTime(pick(body, base, "deadline"));
+            start = asTime(pick(body, base, "start_time"));
+            end = asTime(pick(body, base, "end_time"));
+        } catch (Exception e) {
+            throw new IllegalStateException("时间格式不正确");
+        }
+        if (!(LocalDateTime.now().isBefore(deadline) && !deadline.isAfter(start) && start.isBefore(end)))
+            throw new IllegalStateException("时间需满足：现在 < 报名截止 ≤ 开始 < 结束");
+        Map<String, Object> f = new HashMap<>();
+        f.put("title", title); f.put("location", location); f.put("capacity", capacity);
+        f.put("category", category); f.put("description", description); f.put("conditions", conditions);
+        f.put("deadline", deadline); f.put("start_time", start); f.put("end_time", end);
+        return f;
+    }
+
+    /** 修改活动（SRS §3.3.4.1，P1）：组织者在报名截止前修改名称、类别、地点、介绍、条件、
+     *  人数上限与时间。body 未传的字段沿用原值，校验在锁定并确认可修改后进行。
+     *  SRS 表 3.3-1 R5：仅在报名截止前可改；修改后仍须满足
      *  “发出时间早于过期时间，且过期时间不晚于报名截止”，否则拒绝修改。
-     *  本次只做时间，不扩容量与活动信息；不产生新活动、不迁移报名（原 id 与原
-     *  报名记录不变）。改后给全部正式成员与候补成员（含待确认邀请者、含组织者
-     *  本人作为参与者时）发「变更」通知，内容写清旧时间 → 新时间。
+     *  不产生新活动、不迁移报名（原 id 与原报名记录不变）。有实际变化时给全部正式、
+     *  候补与待确认成员发「变更」通知，内容写清变更摘要；扩容后按 R2 递补。
      *  R5 细则（SRS §3.3.3.3）：新报名截止早于已有待确认邀请的过期时间时
      *  拒绝修改并提示；延后截止不延长已有邀请的过期时间（本方法不动 invitation）。 */
     @Transactional
-    public Map<String, Object> reschedule(long activityId, long organizerId,
-                                          LocalDateTime deadline, LocalDateTime start, LocalDateTime end) {
+    public Map<String, Object> updateActivity(long activityId, long organizerId, Map<String, Object> body) {
         LocalDateTime now = LocalDateTime.now();
         var act = jdbc.queryForMap("SELECT * FROM activity WHERE id=? FOR UPDATE", activityId);
         if (!Objects.equals(((Number) act.get("organizer_id")).longValue(), organizerId))
-            throw new IllegalStateException("只有组织者可以修改活动时间");
+            throw new IllegalStateException("只有组织者可以修改活动");
         if (!"OPEN".equals(act.get("status")))
-            throw new IllegalStateException("活动不在报名期，不可改时间");
+            throw new IllegalStateException("活动不在报名期，不可修改");
         if (!now.isBefore(asLocalDateTime(act.get("deadline"))))
-            throw new IllegalStateException("报名已截止，不可改时间");
-        if (!(now.isBefore(deadline) && !deadline.isAfter(start) && start.isBefore(end)))
-            throw new IllegalStateException("时间需满足：现在 < 报名截止 ≤ 开始 < 结束");
+            throw new IllegalStateException("报名已截止，不可修改");
+        var f = activityFields(body, act);
+        LocalDateTime deadline = (LocalDateTime) f.get("deadline"),
+                start = (LocalDateTime) f.get("start_time"), end = (LocalDateTime) f.get("end_time");
         var pending = jdbc.queryForList(
                 "SELECT i.expires_at FROM invitation i JOIN participation p ON p.id=i.participation_id " +
                 "WHERE p.activity_id=? AND i.status='PENDING'", activityId);
@@ -489,20 +572,45 @@ public class BuddyService {
             if (deadline.isBefore(asLocalDateTime(row.get("expires_at"))))
                 throw new IllegalStateException("新报名截止早于已有待确认邀请的过期时间，无法修改");
         }
+        // SRS §3.3.3.2：新容量不得低于正式人数与有效预留数之和。
+        int capacity = (Integer) f.get("capacity");
+        int occupied = formalCount(activityId) + reservedCount(activityId, now);
+        if (capacity < occupied)
+            throw new IllegalStateException("人数上限不能低于已占用名额（正式 + 预留 " + occupied + " 人）");
+        // 变更摘要：时间沿用原「原定 … 现为 …」写法，其余字段逐项列出。
+        List<String> changes = new ArrayList<>();
         String oldRange = fmtFullRange(asLocalDateTime(act.get("start_time")), asLocalDateTime(act.get("end_time")));
+        String newRange = fmtFullRange(start, end);
+        if (!oldRange.equals(newRange)) changes.add("时间已变更：原定 " + oldRange + "，现为 " + newRange);
+        if (!deadline.equals(asLocalDateTime(act.get("deadline"))))
+            changes.add("报名截止改为 " + fmtFullMinute(deadline));
+        if (!f.get("location").equals(act.get("location")))
+            changes.add("地点由「" + act.get("location") + "」改为「" + f.get("location") + "」");
+        if (capacity != ((Number) act.get("capacity")).intValue())
+            changes.add("人数上限由 " + act.get("capacity") + " 人改为 " + capacity + " 人");
+        if (!f.get("title").equals(act.get("title"))) changes.add("名称改为「" + f.get("title") + "」");
+        if (!f.get("category").equals(act.get("category"))) changes.add("类别改为「" + f.get("category") + "」");
+        if (!f.get("description").equals(act.get("description")) || !f.get("conditions").equals(act.get("conditions")))
+            changes.add("介绍或参与条件已更新");
         var recipients = jdbc.queryForList(
                 "SELECT user_id FROM participation WHERE activity_id=? AND status IN ('FORMAL','WAITING','INVITED')",
                 activityId);
-        jdbc.update("UPDATE activity SET deadline=?, start_time=?, end_time=?, updated_at=? WHERE id=?",
-                ts(deadline), ts(start), ts(end), ts(now), activityId);
-        String newRange = fmtFullRange(start, end);
-        String title = (String) act.get("title");
-        for (var p : recipients) {
-            long uid = ((Number) p.get("user_id")).longValue();
-            notify(uid, activityId, null, "变更",
-                    "活动「" + title + "」时间已变更：原定 " + oldRange + "，现为 " + newRange + "，地点 " + act.get("location") + "。",
-                    "notify:reschedule:" + activityId + ":" + uid + ":" + now);
+        jdbc.update("UPDATE activity SET title=?, category=?, description=?, conditions=?, location=?, capacity=?, " +
+                        "deadline=?, start_time=?, end_time=?, updated_at=? WHERE id=?",
+                f.get("title"), f.get("category"), f.get("description"), f.get("conditions"), f.get("location"),
+                capacity, ts(deadline), ts(start), ts(end), ts(now), activityId);
+        if (!changes.isEmpty()) {
+            String head = "活动「" + act.get("title") + "」";
+            String body = String.join("；", changes) + "，地点 " + f.get("location") + "。";
+            if (body.length() > 900) body = body.substring(0, 900) + "…";
+            for (var p : recipients) {
+                long uid = ((Number) p.get("user_id")).longValue();
+                notify(uid, activityId, null, "变更", head + body,
+                        "notify:reschedule:" + activityId + ":" + uid + ":" + now);
+            }
         }
+        // 扩容后按 R2 顺序为候补队列发邀请（截止前才会走到这里）。
+        promote(activityId, now);
         return Map.of("ok", true, "activity_id", activityId,
                 "deadline", deadline.toString(), "start_time", start.toString(), "end_time", end.toString());
     }

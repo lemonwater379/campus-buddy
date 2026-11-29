@@ -31,8 +31,8 @@ def req(method, path, token=None, body=None):
         try: return json.loads(e.read())
         except Exception: return {"ok": False, "error": f"HTTP {e.code}"}
 
-def login(acc):
-    d = req("POST", "/login", body={"account": acc, "password": "123456"})
+def login(acc, pw="123456"):
+    d = req("POST", "/login", body={"account": acc, "password": pw})
     assert d.get("ok"), f"login {acc} failed: {d}"
     return d["token"]
 
@@ -48,8 +48,8 @@ def authed_reset():
     try:
         tok = login("organizer")
     except AssertionError:
-        req("POST", "/register", body={"account": "auditboot", "password": "12345678", "nickname": "审计"})
-        tok = login("auditboot", "12345678")
+        req("POST", "/register", body={"account": "auditboot", "password": "abc12345", "nickname": "审计"})
+        tok = login("auditboot", "abc12345")
     r = req("POST", "/demo/reset", token=tok)
     assert r.get("ok"), f"reset failed: {r}"
 

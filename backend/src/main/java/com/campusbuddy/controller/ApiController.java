@@ -85,12 +85,13 @@ public class ApiController {
         String account = body.get("account"), password = body.get("password");
         if (account == null || account.length() < 4 || account.length() > 32)
             throw new IllegalStateException("账号需为 4-32 字符");
-        if (password == null || password.length() < 6)
-            throw new IllegalStateException("密码至少 6 位");
+        AuthService.checkPassword(password);
         // 旧代码不校验昵称长度，超长时数据库 CHECK 报错被 catch 全吞，
         // 统一误报为“账号已存在”。先校验，再按异常原因区分报错。
+        // 未填昵称时取账号前 30 字符（SRS §3.3.1.1）；31、32 字符账号不再因默认昵称超长而注册失败。
         String nickname = body.get("nickname");
-        if (nickname == null || nickname.isBlank()) nickname = account;
+        if (nickname == null || nickname.isBlank())
+            nickname = account.substring(0, account.offsetByCodePoints(0, Math.min(30, account.codePointCount(0, account.length()))));
         if (nickname.codePointCount(0, nickname.length()) < 1 || nickname.codePointCount(0, nickname.length()) > 30)
             throw new IllegalStateException("昵称需为 1-30 字");
         try {
@@ -132,10 +133,13 @@ public class ApiController {
     }
 
     // ---- 活动大厅 ----
+    // 大厅列表：可选分页（SRS §3.3.2.1：每页最多 50 条；未传分页参数时返回全部，兼容现有前端）。
     @GetMapping("/activities")
     public List<Map<String, Object>> activities(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String category,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
             @RequestHeader(value = "Authorization", required = false) String h) {
         Long me = auth.userId(h);
         // 停用账号只读大厅时也不再带上本人状态，避免旧 token 在只读路径上仍被当作有效身份。
@@ -145,28 +149,27 @@ public class ApiController {
             } catch (Exception e) { me = null; }
         }
         // 任务 9（2026-11-10）：大厅默认不列已取消活动；/my 与 /my/organized 不动。
-        String sql = "SELECT a.*, u.nickname AS organizer_name, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='FORMAL') AS formal_count, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='WAITING') AS waiting_count, " +
-                "(SELECT COUNT(*) FROM invitation i JOIN participation p ON p.id=i.participation_id " +
-                " WHERE p.activity_id=a.id AND i.status='PENDING' AND i.expires_at > now()) AS reserved_count " +
-                "FROM activity a JOIN app_user u ON u.id=a.organizer_id WHERE 1=1 AND a.status <> 'CANCELLED' ";
-        List<Object> args = new ArrayList<>();
+        // 本人状态用一次 LEFT JOIN 取，不再逐行查询；未登录时传 -1 使其恒为空。
+        String sql = "SELECT a.*, u.nickname AS organizer_name, mp.status AS my_status, " + BuddyService.COUNT_COLUMNS +
+                "FROM activity a JOIN app_user u ON u.id=a.organizer_id " +
+                "LEFT JOIN participation mp ON mp.activity_id=a.id AND mp.user_id=? " +
+                "WHERE a.status <> 'CANCELLED' ";
+        List<Object> args = new ArrayList<>(List.of(Timestamp.valueOf(LocalDateTime.now()), me == null ? -1L : me));
+        // 关键词去首尾空格后按名称匹配，参数化查询（SRS §3.3.2.3）。
         if (q != null && !q.isBlank()) { sql += "AND a.title LIKE ? "; args.add("%" + q.trim() + "%"); }
         if (category != null && !category.isBlank() && !"全部".equals(category)) {
+            // 非法类别返回明确错误，而不是静默返回空列表（SRS §3.3.2.4）。
+            if (!BuddyService.CATEGORIES.contains(category)) throw new IllegalStateException("类别不合法");
             sql += "AND a.category = ? "; args.add(category);
         }
         sql += "ORDER BY a.start_time, a.id";
-        var rows = jdbc.queryForList(sql, args.toArray());
-        if (me != null) {
-            for (var row : rows) {
-                var mine = jdbc.queryForList(
-                        "SELECT status FROM participation WHERE activity_id=? AND user_id=?",
-                        row.get("id"), me);
-                row.put("my_status", mine.isEmpty() ? null : mine.get(0).get("status"));
-            }
+        if (page != null || size != null) {
+            int s = size == null ? 10 : Math.max(1, Math.min(50, size));
+            int p = page == null || page < 1 ? 1 : page;
+            sql += " LIMIT ? OFFSET ?";
+            args.add(s); args.add((p - 1) * s);
         }
-        return rows;
+        return jdbc.queryForList(sql, args.toArray());
     }
 
     @GetMapping("/activities/{id}")
@@ -198,50 +201,9 @@ public class ApiController {
     public Map<String, Object> create(@RequestBody Map<String, Object> body,
             @RequestHeader(value = "Authorization", required = false) String h) {
         long me = require(h);
-        // 旧代码对空标题、缺地点、非法类别、缺容量一律不校验，
-        // 走到数据库约束或空指针时直接返回 500；且用 SELECT MAX(id) 取新活动 id，
-        // 并发创建时多个请求会拿到同一个（别人的）id。全部在此处校验 + 用
-        // 可移植的 RETURN_GENERATED_KEYS 取新活动 id（PostgreSQL 与 MySQL 驱动都支持）。
-        String title = body.get("title") instanceof String ? (String) body.get("title") : null;
-        if (title == null || title.isBlank() || title.codePointCount(0, title.length()) > 50)
-            throw new IllegalStateException("标题需为 1-50 字");
-        String location = body.get("location") instanceof String ? (String) body.get("location") : null;
-        if (location == null || location.isBlank() || location.codePointCount(0, location.length()) > 100)
-            throw new IllegalStateException("地点需为 1-100 字");
-        Integer capacity = null;
-        Object capRaw = body.get("capacity");
-        if (capRaw instanceof Number) capacity = ((Number) capRaw).intValue();
-        else if (capRaw instanceof String) {
-            try { capacity = Integer.parseInt(((String) capRaw).trim()); } catch (NumberFormatException ignored) { }
-        }
-        if (capacity == null || capacity < 1 || capacity > 100)
-            throw new IllegalStateException("人数上限需为 1-100");
-        String category = body.get("category") instanceof String ? (String) body.get("category") : "其他";
-        if (!Set.of("羽毛球", "桌游", "学习组", "其他").contains(category))
-            throw new IllegalStateException("类别不合法");
-        String description = body.get("description") instanceof String ? (String) body.get("description") : "";
-        String conditions = body.get("conditions") instanceof String ? (String) body.get("conditions") : "";
-        if (description.codePointCount(0, description.length()) > 2000)
-            throw new IllegalStateException("介绍不能超过 2000 字");
-        if (conditions.codePointCount(0, conditions.length()) > 500)
-            throw new IllegalStateException("参与条件不能超过 500 字");
-        LocalDateTime deadline, start, end;
-        try {
-            // 前端 datetime-local 发来东八区墙钟，库里直接存东八区墙钟，
-            // 不做任何时区转换（2026-11-06 时区统一改造，旧 shanghaiToUtcWall 已删除）。
-            deadline = LocalDateTime.parse((String) body.get("deadline"));
-            start = LocalDateTime.parse((String) body.get("start_time"));
-            end = LocalDateTime.parse((String) body.get("end_time"));
-        } catch (Exception e) {
-            throw new IllegalStateException("时间格式不正确");
-        }
-        if (!(LocalDateTime.now().isBefore(deadline) && !deadline.isAfter(start) && start.isBefore(end)))
-            throw new IllegalStateException("时间需满足：现在 < 报名截止 ≤ 开始 < 结束");
-        // lambda 内只能捕获 final / effectively-final 变量，先复制一份。
+        var f = BuddyService.activityFields(body, Map.of("category", "其他", "description", "", "conditions", ""));
         // 取新活动 id 必须用列名数组 new String[]{"id"} 而不是 Statement.RETURN_GENERATED_KEYS：
         // PostgreSQL 驱动后者会把整行都当作生成键返回，getKey() 会因多键报错。
-        final int capFinal = capacity;
-        final LocalDateTime deadlineFinal = deadline, startFinal = start, endFinal = end;
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
@@ -249,15 +211,15 @@ public class ApiController {
                     "VALUES (?,?,?,?,?,?,?,?,?,?)",
                     new String[]{"id"});
             ps.setLong(1, me);
-            ps.setString(2, title);
-            ps.setString(3, category);
-            ps.setString(4, description);
-            ps.setString(5, conditions);
-            ps.setString(6, location);
-            ps.setInt(7, capFinal);
-            ps.setTimestamp(8, Timestamp.valueOf(deadlineFinal));
-            ps.setTimestamp(9, Timestamp.valueOf(startFinal));
-            ps.setTimestamp(10, Timestamp.valueOf(endFinal));
+            ps.setString(2, (String) f.get("title"));
+            ps.setString(3, (String) f.get("category"));
+            ps.setString(4, (String) f.get("description"));
+            ps.setString(5, (String) f.get("conditions"));
+            ps.setString(6, (String) f.get("location"));
+            ps.setInt(7, (Integer) f.get("capacity"));
+            ps.setTimestamp(8, Timestamp.valueOf((LocalDateTime) f.get("deadline")));
+            ps.setTimestamp(9, Timestamp.valueOf((LocalDateTime) f.get("start_time")));
+            ps.setTimestamp(10, Timestamp.valueOf((LocalDateTime) f.get("end_time")));
             return ps;
         }, keyHolder);
         Long id = keyHolder.getKey().longValue();
@@ -273,23 +235,23 @@ public class ApiController {
         return buddy.cancelActivity(id, require(h));
     }
 
-    // 任务 2（2026-11-09）：组织者报名截止前改活动时间（开始 / 结束 / 截止三项）。
-    // 只改时间，不扩容量与活动信息；R5 校验（截止前、时间顺序、待确认邀请保护）
-    // 与变更通知都在 BuddyService.reschedule 内。前端入口由苏晴在详情页组织者视角加。
+    // 修改活动（SRS §3.3.4.1）：组织者报名截止前修改任意字段，未传字段沿用原值。
+    // 字段校验、R5、容量下限、变更通知与扩容递补都在 BuddyService.updateActivity 内。
+    @PutMapping("/activities/{id}")
+    public Map<String, Object> update(@PathVariable long id,
+            @RequestBody Map<String, Object> body,
+            @RequestHeader(value = "Authorization", required = false) String h) {
+        return buddy.updateActivity(id, require(h), body);
+    }
+
+    // 任务 2（2026-11-09）：只改时间的旧入口，保留给现有客户端；只取三项时间，其余沿用原值。
     @PostMapping("/activities/{id}/reschedule")
     public Map<String, Object> reschedule(@PathVariable long id,
             @RequestBody Map<String, Object> body,
             @RequestHeader(value = "Authorization", required = false) String h) {
-        long me = require(h);
-        LocalDateTime deadline, start, end;
-        try {
-            deadline = LocalDateTime.parse((String) body.get("deadline"));
-            start = LocalDateTime.parse((String) body.get("start_time"));
-            end = LocalDateTime.parse((String) body.get("end_time"));
-        } catch (Exception e) {
-            throw new IllegalStateException("时间格式不正确");
-        }
-        return buddy.reschedule(id, me, deadline, start, end);
+        Map<String, Object> times = new HashMap<>();
+        for (String k : List.of("deadline", "start_time", "end_time")) times.put(k, body.get(k));
+        return update(id, times, h);
     }
 
     // 任务 9（2026-11-09）：站内留言——详情页「给组织者留言」，登录用户报名前后均可。
@@ -351,7 +313,9 @@ public class ApiController {
     public List<Map<String, Object>> my(@RequestHeader(value = "Authorization", required = false) String h) {
         long me = require(h);
         return jdbc.queryForList(
-                "SELECT p.*, a.title, a.location, a.capacity, a.start_time, a.deadline, " +
+                // activity_status / end_time 供前端区分当前报名与历史活动（SRS §3.3.7.1、§3.3.7.4）。
+                "SELECT p.*, a.title, a.category, a.location, a.capacity, a.start_time, a.end_time, a.deadline, " +
+                "a.status AS activity_status, " +
                 "(SELECT i.id FROM invitation i WHERE i.participation_id=p.id AND i.status='PENDING' ORDER BY i.id DESC LIMIT 1) AS invitation_id, " +
                 "(SELECT i.expires_at FROM invitation i WHERE i.participation_id=p.id AND i.status='PENDING' ORDER BY i.id DESC LIMIT 1) AS invitation_expires_at " +
                 "FROM participation p JOIN activity a ON a.id=p.activity_id WHERE p.user_id=? " +
@@ -363,13 +327,9 @@ public class ApiController {
     @GetMapping("/my/organized")
     public List<Map<String, Object>> myOrganized(@RequestHeader(value = "Authorization", required = false) String h) {
         long me = require(h);
-        return jdbc.queryForList(
-                "SELECT a.*, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='FORMAL') AS formal_count, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='WAITING') AS waiting_count, " +
-                "(SELECT COUNT(*) FROM invitation i JOIN participation p ON p.id=i.participation_id " +
-                " WHERE p.activity_id=a.id AND i.status='PENDING' AND i.expires_at > now()) AS reserved_count " +
-                "FROM activity a WHERE a.organizer_id=? ORDER BY a.start_time, a.id", me);
+        return jdbc.queryForList("SELECT a.*, " + BuddyService.COUNT_COLUMNS +
+                "FROM activity a WHERE a.organizer_id=? ORDER BY a.start_time, a.id",
+                Timestamp.valueOf(LocalDateTime.now()), me);
     }
 
     @GetMapping("/notifications")
@@ -384,6 +344,19 @@ public class ApiController {
                         "WHERE n.user_id=? ORDER BY n.created_at DESC LIMIT 50", me),
                 "unread", jdbc.queryForObject(
                         "SELECT COUNT(*) FROM notification WHERE user_id=? AND read_at IS NULL", Integer.class, me));
+    }
+
+    // 打开单条通知置为已读（SRS §3.3.8.5）：只能标记本人通知，重复标记无额外结果。
+    @PostMapping("/notifications/{id}/read")
+    public Map<String, Object> readOne(@PathVariable long id,
+            @RequestHeader(value = "Authorization", required = false) String h) {
+        long me = require(h);
+        Integer mine = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM notification WHERE id=? AND user_id=?", Integer.class, id, me);
+        if (mine == null || mine == 0) throw new IllegalStateException("通知不存在");
+        jdbc.update("UPDATE notification SET read_at=? WHERE id=? AND read_at IS NULL",
+                Timestamp.valueOf(LocalDateTime.now()), id);
+        return Map.of("ok", true);
     }
 
     @PostMapping("/notifications/read-all")
