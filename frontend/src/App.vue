@@ -12,14 +12,16 @@
       <button :class="{active: view==='publish'}" @click="go('publish')">发布活动</button>
       <span v-if="user" class="user-greet">你好，{{ user.nickname }}（{{ user.account }}）</span>
     </nav>
-    <button v-if="user" class="ghost" @click="logout">退出</button>
+    <button v-if="user" class="ghost logout-btn" @click="logout">退出</button>
   </header>
+  <!-- 手机底部标签栏（桌面隐藏）：常用入口固定在拇指区。文案刻意不与顶栏导航同名，避免移动端测试的按钮名歧义。 -->
+  <nav v-if="user" class="quick-nav" aria-label="常用入口">
+    <button :class="{active: view==='hall' || view==='detail'}" @click="go('hall')"><span class="tab-ico" aria-hidden="true">⌂</span>大厅</button>
+    <button :class="{active: view==='my' || view==='roster'}" @click="go('my')"><span class="tab-ico" aria-hidden="true">☰</span>我的报名</button>
+    <button class="tab-publish" :class="{active: view==='publish'}" @click="go('publish')"><span class="tab-ico" aria-hidden="true">＋</span>发活动</button>
+    <button :class="{active: view==='notif'}" @click="go('notif')"><span class="tab-ico" aria-hidden="true">✉<span v-if="unread" class="count-pill" :aria-label="unread + ' 条未读'">{{ unread }}</span></span>消息</button>
+  </nav>
   <main>
-    <div v-if="user" class="quick-nav" aria-label="常用入口">
-      <button @click="go('my')">我的报名</button>
-      <button @click="go('publish')">发活动</button>
-      <button @click="go('notif')">消息<span v-if="unread" class="count-pill" :aria-label="unread + ' 条未读'">{{ unread }}</span></button>
-    </div>
     <div v-if="msg" :key="msg" class="msg" role="status">{{ msg }}<button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
     <div v-if="withdrawNotice" class="msg withdraw-notice"><b>已退出{{ withdrawNotice.title ? '活动「' + withdrawNotice.title + '」' : '' }}。</b>手抖点错了？<button class="primary" @click="resignupFromNotice"><b>点这里重新报名</b></button></div>
 
@@ -220,15 +222,6 @@
         <button :class="{active: myTab==='organized'}" @click="myTab='organized'">我发布</button>
         <button :class="{active: myTab==='history'}" @click="myTab='history'">历史</button>
       </div>
-      <div class="card">
-        <h4>修改密码</h4>
-        <label class="field-label" for="pw-old">原密码</label>
-        <input id="pw-old" v-model="pwForm.oldPw" type="password" autocomplete="current-password" />
-        <label class="field-label" for="pw-new">新密码</label>
-        <input id="pw-new" v-model="pwForm.newPw" type="password" autocomplete="new-password" />
-        <button class="primary" :disabled="pwBusy" @click="changePassword">{{ pwBusy ? '提交中…' : '修改密码' }}</button>
-        <p class="hint">新密码须 8–20 位，且同时含字母与数字；修改后需要重新登录。</p>
-      </div>
       <div v-if="myTab==='organized'">
         <div v-for="(o, i) in organized" :key="'org-' + o.id" class="card act-card" :style="catStyle(o.category, i)">
           <h3 class="card-title" @click="openDetail(o.id)">{{ o.title }} <span class="activity-no">#{{ o.id }}</span></h3>
@@ -257,6 +250,16 @@
           <button v-if="p.invitation_id && p.status==='INVITED' && inviteSecondsLeft(p.invitation_expires_at) !== null" class="warn" @click="reject(p.invitation_id); loadMy()">拒绝递补</button>
         </div>
         <p v-if="!myFiltered.length" class="meta">{{ myEmptyText }}</p>
+      </div>
+      <!-- 账号设置放在列表之后：手机上先看到自己的活动，不必先滑过密码表单。 -->
+      <div class="card pw-card">
+        <h4>修改密码</h4>
+        <label class="field-label" for="pw-old">原密码</label>
+        <input id="pw-old" v-model="pwForm.oldPw" type="password" autocomplete="current-password" />
+        <label class="field-label" for="pw-new">新密码</label>
+        <input id="pw-new" v-model="pwForm.newPw" type="password" autocomplete="new-password" />
+        <button class="primary" :disabled="pwBusy" @click="changePassword">{{ pwBusy ? '提交中…' : '修改密码' }}</button>
+        <p class="hint">新密码须 8–20 位，且同时含字母与数字；修改后需要重新登录。</p>
       </div>
     </section>
 
@@ -1223,7 +1226,7 @@ function go(v) {
   menuOpen.value = false
   // 任务 14：切页清除提示条（报名提示 5 秒自动消失，退出提示 15 秒；换页即清，行为与登录横幅一致）。
   msg.value = ''; withdrawNotice.value = null
-  view.value = v; if (v === 'my') { loadMy(); loadOrganized() } if (v === 'notif') loadNotif(); if (v === 'hall') loadHall()
+  view.value = v; window.scrollTo(0, 0); if (v === 'my') { loadMy(); loadOrganized() } if (v === 'notif') loadNotif(); if (v === 'hall') loadHall()
 }
 // 任务 18：每秒检查一次递补邀请是否过期；过期后自动刷新为已过期/已顺延态，
 // 不再显示可点的接受/拒绝按钮（每活动只触发一次，避免每秒重复拉取）。

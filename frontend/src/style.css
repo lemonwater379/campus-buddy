@@ -48,6 +48,7 @@ body.dark[data-accent="sunset"] { --brand: #ff8a8a; --brand-2: #ffc078; --brand-
 
 body {
   margin: 0;
+  min-height: 100vh; min-height: 100dvh;
   font-family: var(--font);
   color: var(--ink);
   line-height: 1.65;
@@ -328,23 +329,117 @@ section.card.publish-form label input, section.card.publish-form label select, s
 .picker-time { margin: 12px 0 4px; }
 .picker-time select { margin: 0 2px; }
 
+body { -webkit-tap-highlight-color: transparent; }
+button, input, select { touch-action: manipulation; }
+
+/* 悬停效果只给有鼠标的设备：触屏上「粘住的悬停」会让卡片点完一直浮着。 */
+@media (hover: none) {
+  .act-card:hover { transform: none; box-shadow: var(--shadow); border-color: var(--line); }
+  .act-card:hover::before { opacity: 0; }
+  .act-card:hover .card-cover img { transform: none; filter: none; }
+  .act-card:active { transform: scale(.985); transition-duration: .15s; }
+  button.primary:hover { transform: none; }
+  button.primary:hover::after { left: -60%; }
+}
+
+/* ---- 平板 ---- */
+@media (max-width: 900px) {
+  main { padding: 20px 18px 48px; }
+  .hero { padding: 32px 26px; }
+}
+
+/* ---- 手机（360–640px）：顶栏一行、底部标签栏、触控尺寸 ≥44px、输入 16px 防 iOS 聚焦放大 ---- */
 @media (max-width: 640px) {
-  header { padding: 10px 14px; gap: 8px; position: static; }
-  header h1 { font-size: 20px; }
-  header .menu-btn { display: inline-block; margin: 0; }
-  header nav { display: none; }
-  header nav.open { display: flex; flex-basis: 100%; animation: view-in .35s var(--ease-out) both; }
-  header nav .user-greet { flex-basis: 100%; }
+  body { background-attachment: scroll; }
+  header {
+    position: sticky; padding: 8px 12px; gap: 6px;
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  header h1 { font-size: 19px; white-space: nowrap; margin-right: auto; }
+  .logo { width: 32px; height: 32px; border-radius: 10px; }
+  header .menu-btn { display: inline-flex; align-items: center; order: 5; }
+  .accent-btn { margin-left: 0; }
+  header > button { margin: 0; padding: 8px 10px; min-height: 40px; }
   .theme-label { display: none; }
-  .theme-btn, .accent-btn { padding: 8px 10px; }
-  .quick-nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  .quick-nav button { margin-bottom: 0; }
-  main { padding: 16px; }
-  .hero { padding: 28px 22px; min-height: 200px; }
-  .card { padding: 16px; border-radius: 18px; }
-  .card-cover { margin: -16px -16px 14px; }
+  .logout-btn { padding: 8px 10px; }
+  header nav { display: none; order: 10; }
+  header nav.open {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex-basis: 100%;
+    padding: 10px 0 4px; animation: view-in .35s var(--ease-out) both;
+  }
+  header nav.open button { margin: 0; min-height: 44px; background: var(--paper); border-color: var(--line); }
+  header nav .user-greet { grid-column: 1 / -1; font-size: 13px; }
+
+  /* 底部标签栏 */
+  .quick-nav {
+    display: grid; grid-template-columns: repeat(4, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--paper) 82%, transparent);
+    backdrop-filter: saturate(1.6) blur(18px); -webkit-backdrop-filter: saturate(1.6) blur(18px);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -10px 30px -20px rgba(0, 0, 0, .35);
+  }
+  .quick-nav button {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    margin: 0; padding: 6px 2px; min-height: 52px; font-size: 12px;
+    background: transparent; border: 0; color: var(--grey); border-radius: 14px;
+  }
+  .quick-nav .tab-ico { position: relative; font-size: 20px; line-height: 1.1; transition: transform .4s var(--ease-spring); }
+  .quick-nav button.active { color: var(--brand); font-weight: 700; background: var(--brand-soft); }
+  .quick-nav button.active .tab-ico { transform: translateY(-2px) scale(1.12); }
+  .quick-nav .tab-publish .tab-ico {
+    display: grid; place-items: center; width: 34px; height: 34px; margin-top: -14px; border-radius: 50%;
+    color: var(--brand-ink); background: linear-gradient(120deg, var(--brand), var(--brand-2));
+    box-shadow: 0 8px 18px -6px var(--brand);
+  }
+  .quick-nav .count-pill { position: absolute; top: -6px; right: -14px; margin: 0; min-width: 16px; height: 16px; font-size: 10px; padding: 0 4px; }
+  main { padding: 14px 12px calc(84px + env(safe-area-inset-bottom)); }
+
+  .hero { padding: 24px 20px; min-height: 180px; border-radius: 20px; }
+  .hero-title { font-size: clamp(26px, 8vw, 34px); }
+  .hero-sub { font-size: 14px; }
+  .login-page .hero { min-height: 200px; }
+
+  .card { padding: 16px; border-radius: 18px; margin-bottom: 12px; }
+  .card-cover { margin: -16px -16px 12px; }
   .card h3 { font-size: 18px; }
-  section.card label input, section.card label select { max-width: none; }
+  .card-grid { gap: 12px; }
+  .cap-ring { width: 52px; height: 52px; }
+  .cat-tag { left: 12px; top: 10px; }
+  .info-line { font-size: 15px; }
+  .info-label { min-width: 4em; }
+
+  /* 筛选：搜索整行，三个下拉等分一行 */
+  .filter-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 8px; padding: 12px; }
+  .filter-bar input { grid-column: 1 / -1; }
+  .filter-bar input, .filter-bar select { margin: 0; width: 100%; }
+
+  /* 触控与输入 */
+  button { min-height: 44px; padding: 9px 14px; }
+  input, select { font-size: 16px; min-height: 44px; box-sizing: border-box; }
+  .msg-close, .picker-grid button { min-height: 0; }
+  .detail-card button.primary, .detail-card button.warn { width: 100%; margin-right: 0; }
+  .notif-open { min-height: 36px; }
+
+  .tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; width: 100%; box-sizing: border-box; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: 1 0 auto; }
+
+  section.card label input, section.card label select, .dt-row,
+  .message-box input, .message-item input, .reschedule-box input, .reschedule-box select { max-width: none; }
+  .login input, .login select, .pw-card input { display: block; width: 100%; max-width: none; }
+  .pw-card button.primary { width: 100%; margin: 12px 0 0; }
+  .login button { width: 100%; margin-right: 0; }
+
+  .msg { position: sticky; top: calc(64px + env(safe-area-inset-top)); z-index: 9; }
+  .picker-pop { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+
+/* 超窄屏（≤360px）：标题只留 logo，给按钮让出空间 */
+@media (max-width: 360px) {
+  header h1 { font-size: 17px; }
+  .accent-btn { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
