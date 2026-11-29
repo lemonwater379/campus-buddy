@@ -601,11 +601,11 @@ public class BuddyService {
                 capacity, ts(deadline), ts(start), ts(end), ts(now), activityId);
         if (!changes.isEmpty()) {
             String head = "活动「" + act.get("title") + "」";
-            String body = String.join("；", changes) + "，地点 " + f.get("location") + "。";
-            if (body.length() > 900) body = body.substring(0, 900) + "…";
+            String summary = String.join("；", changes) + "，地点 " + f.get("location") + "。";
+            if (summary.length() > 900) summary = summary.substring(0, 900) + "…";
             for (var p : recipients) {
                 long uid = ((Number) p.get("user_id")).longValue();
-                notify(uid, activityId, null, "变更", head + body,
+                notify(uid, activityId, null, "变更", head + summary,
                         "notify:reschedule:" + activityId + ":" + uid + ":" + now);
             }
         }

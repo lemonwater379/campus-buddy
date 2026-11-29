@@ -142,6 +142,11 @@ if "8081" in BASE:
                     "-u", "root", "campus_buddy", "-e",
                     "UPDATE app_user SET status='DISABLED' WHERE account='auditdis';"],
                    capture_output=True)
+elif os.environ.get("PSQL"):
+    # 其他机器：PSQL 指向 psql 可执行文件，连接参数走 PGHOST / PGPORT / PGUSER 环境变量。
+    subprocess.run([os.environ["PSQL"], "-d", "campus_buddy", "-c",
+                    "UPDATE app_user SET status='DISABLED' WHERE account='auditdis';"],
+                   capture_output=True)
 else:
     env = dict(os.environ, LD_LIBRARY_PATH="/tmp/pgsql/usr/lib/x86_64-linux-gnu")
     subprocess.run(["/tmp/pgsql/usr/lib/postgresql/16/bin/psql", "-h", "/tmp/pgrun", "-p", "5433",
