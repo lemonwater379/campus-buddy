@@ -57,12 +57,14 @@
    不进仓库）；依赖会重新下载，构建成功后再继续。
 6. **magpie 网关（2026-11-10 起，Claude Code 必经；2026-11-20 起主路由改星驰）**：开发团队编程任务
    走 `claude -p --permission-mode auto`，经 yetone/magpie 本地网关（http://127.0.0.1:3425）到
-   星驰 API 的 GPT-6.1 Sol（`xingchi/gpt-6.1-sol`，用户 2026-11-20 指令：编程任务都用这个、管够）；
-   xingchi 不可用时网关自动 fallback 到 OpenCode Go 的 DeepSeek V4.1 Flash。网关由 systemd 服务
+   路由组 `group/devroute`（2026-11-20 建，用户指令：星驰优先、跑不通切 DS）：
+   routing=order、stays=off，成员 1 星驰 GPT-6.1 Sol、2 OpenCode Go DeepSeek
+   V4.1 Flash；每次请求都从星驰重新路由，星驰答不上来时才切 DS（provider 级
+   fallback 仍在作第二层兜底）。网关由 systemd 服务
    `magpie.service` 跑 `magpie serve`；虚拟机重置会丢 /etc 下的 unit，
    先跑 `bash ~/workspace/magpie/ensure-magpie.sh`（从当前环境重建
    unit 并拉起，30 秒内验活），再验 `curl -s
-   http://127.0.0.1:3425/v1/models` 应能列出 `xingchi/gpt-6.1-sol`。网关不通时不要直接改
+   http://127.0.0.1:3425/v1/models` 应能列出 `group/devroute`。网关不通时不要直接改
    `~/.claude/settings.json` 绕回直连，先修网关；两个 provider 的密钥只在
    `~/.config/magpie` 里，不读不传。magpie 脱敏（redact）保持开启。
 7. **线上服务器体验环境（2026-11-13 用户指令）**：用户体验固定走 Azure
@@ -160,7 +162,14 @@ UI 改动逐项人工复核（布局、间距、对比度、字号、文案合�
 硬约束冲突的事项——注明依据放「待产品经理定」区。用户 2026-11-08 改定
 （见 DECISIONS.md）：待定事项不再报给用户，全部由产品经理林晚在轮内
 决定，决定记入 DECISIONS.md 后即可排入当日任务；与硬约束冲突的仍不排入，
-注明依据放回待定区。**排任务前必读 REQUIREMENTS.md
+注明依据放回待定区。用户 2026-11-29 再改定（见 DECISIONS.md）：**执行层
+裁定由统筹（小怪兽）直接定，不再逐项上报用户**——包括缺陷归属判定
+（改产品 / 改测试 / 不改）、测试口径与夹具调整、双库 schema 一致性缺陷的
+立项修复、文案与可见性口径核对、QA 遗留尾巴的处置。统筹裁定后记入
+DECISIONS.md 并在当日报告里如实列明（裁了什么、依据什么），照常执行。
+仍须用户本人确认的只剩：需要修改 SRS/SDD 文档的需求变更、与
+REQUIREMENTS.md 硬约束冲突且无合规路径的事项、生产数据高风险操作、
+对外发布与付款类事项。**排任务前必读 REQUIREMENTS.md
 （SRS v1.4 与 SDD v1.0 的硬约束：类别固定、组织者须自行报名、详情页不含
 名单与联系方式、通知矩阵、R1～R5、不新增文档外字段）；与硬约束冲突的
 事项不排入任务，注明依据放回待用户定区。**服务器版滞后口径（2026-11-13
@@ -179,8 +188,8 @@ campus-buddy-qa、superpowers-verification-before-completion、webapp-testing
 
 - 后端（沈默）、前端（苏晴）按 digest 的任务改代码。编程任务用 Claude Code
   CLI（`~/.npm-global/bin/claude -p --permission-mode auto` 非交互模式，
-  模型已锁 xingchi/gpt-6.1-sol，走用户星驰 API（管够）；xingchi 不可用时
-  网关自动回落 OpenCode Go 的 DeepSeek flash；密钥不读不传，
+  模型已锁路由组 group/devroute（星驰优先、跑不通切 DS，见第 0 步第 6 条）；
+  密钥不读不传，
   见 TEAM.md「能力配置」）。
   **先复现后修复**：
   每个任务动手前先复现问题（写失败测试，或跑一段复现脚本，或留复现

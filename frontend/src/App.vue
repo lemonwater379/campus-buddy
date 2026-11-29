@@ -672,7 +672,7 @@
             <span class="badge badge-big">已报名 {{ o.formal_count }}/{{ o.capacity }}</span>
             <span v-if="(o.reserved_count ?? 0) > 0" class="badge">预留 {{ o.reserved_count }}</span><span v-if="(o.waiting_count ?? 0) > 0" class="badge">候补 {{ o.waiting_count }} 人</span>
           </p>
-          <p class="meta card-meta"><span class="nowrap">报名截止：{{ fmtWeek(o.deadline) }}</span>　<span class="nowrap">开始：{{ fmtWeek(o.start_time) }}<span v-if="o.end_time">–{{ fmtHM(o.end_time) }}</span></span>　状态：{{ statusLabel(o) || (isFull(o) ? '已满员' : '报名中') }}</p>
+          <p class="meta card-meta"><span class="nowrap">报名截止：{{ fmtWeek(o.deadline) }}</span> <span v-if="deadlineGapText(o)" class="nowrap deadline-gap">　{{ deadlineGapText(o) }}</span>　<span class="nowrap">开始：{{ fmtWeek(o.start_time) }}<span v-if="o.end_time">–{{ fmtHM(o.end_time) }}</span></span>　状态：{{ statusLabel(o) || (isFull(o) ? '已满员' : '报名中') }}</p>
           <button @click="openDetail(o.id)">查看详情</button>
           <button v-if="o.status !== 'CANCELLED'" @click="openRoster(o.id)">查看名单</button>
         </div>
@@ -1298,7 +1298,7 @@ import SectionNav from './components/SectionNav.vue'
 import RestrictedAccount from './components/RestrictedAccount.vue'
 import { readIdentity, saveIdentity, clearIdentity, readHall, saveHall } from './readonlyCache.js'
 // 应用版本号：与 backend/pom.xml、frontend/package.json 三处同步维护（规则见仓库根 CHANGELOG.md）。
-const APP_VERSION = '1.2.0'
+const APP_VERSION = '1.2.1'
 // ICP 备案号只在已备案的腾讯云域名/IP 上悬挂；微软云（海外）等其他入口不显示
 const SHOW_ICP = ['tangyuxiang.xyz', 'www.tangyuxiang.xyz', '43.143.97.80'].includes(window.location.hostname)
 const view = ref('hall')

@@ -1142,7 +1142,7 @@ public class ApiV1Controller {
                 () -> support.json(support.ok(buddy.abandon(id, me, confirmed, version)), HttpStatus.OK));
     }
 
-    // 阶段一 A1：参与事件流，本人或活动组织者可见。
+    // 阶段一 A1：参与事件流，仅参与本人可见。
     @GetMapping("/participations/{id}/events")
     public ResponseEntity<String> events(@PathVariable long id,
             @RequestHeader(value = "Authorization", required = false) String h) {

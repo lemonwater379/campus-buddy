@@ -83,7 +83,7 @@ def login(acc, pwd="Dazi@2026!"):
     return ok_data(env)["token"]
 
 
-def register(acc, pwd="12345678", nickname=None):
+def register(acc, pwd="a12345678", nickname=None):
     body = {"account": acc, "password": pwd}
     if nickname:
         body["nickname"] = nickname
@@ -135,8 +135,8 @@ def authed_reset():
     try:
         tok = login("organizer")
     except AssertionError:
-        req("POST", "/register", body={"account": "auditboot", "password": "12345678", "nickname": "审计"})
-        tok = login("auditboot", "12345678")
+        req("POST", "/register", body={"account": "auditboot", "password": "a12345678", "nickname": "审计"})
+        tok = login("auditboot", "a12345678")
     s, env = req("POST", "/demo/reset", token=tok)
     assert env.get("success"), f"reset failed: {s} {env}"
 
@@ -205,7 +205,8 @@ def main():
     check("新建并发测试活动", enew.get("success") is True, str(enew))
     cid = ok_data(enew)["id"]
     with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-        list(ex.map(lambda t: signup(t, cid), toks.values()))
+        # 2026-11-29 裁定——种子时段重叠场景保留、统一带 confirmConflict 保计数稳定；409 拦截路径由本文件第 8 节时间冲突用例专门覆盖。
+        list(ex.map(lambda t: signup(t, cid, confirm=True), toks.values()))
     dc = detail(org, cid)
     check("20 并发报名：恰好 4 正式、16 候补", dc["formal"] == 4 and dc["waiting"] == 16,
           f"formal={dc['formal']} waiting={dc['waiting']} reserved={dc['reserved']}")
@@ -273,7 +274,7 @@ def main():
           si3 == 409 and ei3.get("code") == "IDEMPOTENCY_CONFLICT", f"{si3} {ei3}")
 
     register("p1idem", nickname="幂等用户")
-    tidem = login("p1idem", "12345678")
+    tidem = login("p1idem", "a12345678")
     sid = make_activity(org, "幂等报名-阶段一")
     k2 = "phase1-signup-" + str(int(time.time() * 1000))
     ssa, esa = signup(tidem, sid, key=k2)
@@ -286,7 +287,7 @@ def main():
 
     # ---- 4. 事件流 ----
     register("p1event", nickname="事件用户")
-    tev = login("p1event", "12345678")
+    tev = login("p1event", "a12345678")
     eid = make_activity(org, "事件流-阶段一")
     signup(tev, eid)
     pev = [p for p in my(tev) if str(p["activity_id"]) == str(eid)][0]
@@ -297,13 +298,13 @@ def main():
     check("事件流：报名→退出 含 SIGNUP_FORMAL 与 WITHDRAW",
           s == 200 and {"SIGNUP_FORMAL", "WITHDRAW"} <= etypes, str(sorted(etypes)))
     register("p1other", nickname="无关用户")
-    tother = login("p1other", "12345678")
+    tother = login("p1other", "a12345678")
     s, eother = req("GET", f"/participations/{pev['id']}/events", token=tother)
     check("事件流：无关用户访问 → 失败", eother.get("success") is False, f"{s} {eother}")
 
     # ---- 5. 资料修改 ----
     register("p1prof", nickname="资料原昵称")
-    tprof = login("p1prof", "12345678")
+    tprof = login("p1prof", "a12345678")
     s, eme = req("GET", "/me", token=tprof)
     orig_nick = me_user(eme).get("nickname")
     s, eprof = req("PATCH", "/me/profile", token=tprof, body={"nickname": "资料新昵称"})
@@ -321,7 +322,7 @@ def main():
 
     # ---- 6. 通知单条已读 ----
     register("p1notif", nickname="通知用户")
-    tnotif = login("p1notif", "12345678")
+    tnotif = login("p1notif", "a12345678")
     s, en0 = req("GET", "/notifications?page=1&pageSize=50", token=org)
     known_ids = {x["id"] for x in ok_data(en0)["items"]}
     nact = make_activity(org, "通知单条已读-阶段一")
@@ -358,7 +359,7 @@ def main():
     # ---- 7. abandon 与 withdraw 分开 ----
     for acc, nick in (("p1aba", "放弃A"), ("p1abb", "放弃B"), ("p1abc", "放弃C"), ("p1abd", "放弃D")):
         register(acc, nickname=nick)
-    ta, tb, tc, td = (login(x, "12345678") for x in ("p1aba", "p1abb", "p1abc", "p1abd"))
+    ta, tb, tc, td = (login(x, "a12345678") for x in ("p1aba", "p1abb", "p1abc", "p1abd"))
     abid = make_activity(org, "放弃候补-阶段一", cap=1)
     signup(ta, abid)
     signup(tb, abid)
@@ -389,7 +390,7 @@ def main():
 
     # ---- 8. 报名时间冲突 ----
     register("p1conf", nickname="冲突用户")
-    tconf = login("p1conf", "12345678")
+    tconf = login("p1conf", "a12345678")
     xid = make_activity(org, "时间冲突X-阶段一", start=P1_START, end=P1_END)
     signup(tconf, xid)
     yid = make_activity(org, "时间冲突Y-阶段一", start=P1_Y_START, end=P1_Y_END)
@@ -411,8 +412,8 @@ def main():
     # ---- 9. 组织者移出成员 ----
     register("p1rm1", nickname="被移出者")
     register("p1rm2", nickname="候补递补者")
-    tr1 = login("p1rm1", "12345678")
-    tr2 = login("p1rm2", "12345678")
+    tr1 = login("p1rm1", "a12345678")
+    tr2 = login("p1rm2", "a12345678")
     rmid = make_activity(org, "移出成员-阶段一", cap=1)
     signup(tr1, rmid)
     signup(tr2, rmid)
@@ -449,7 +450,7 @@ def main():
 
     # ---- 10. outbox 可见性 ----
     register("p1out", nickname="广播用户")
-    tout = login("p1out", "12345678")
+    tout = login("p1out", "a12345678")
     s, eout0 = req("GET", "/notifications?pageSize=50", token=tout)
     base_ids = {x["id"] for x in ok_data(eout0)["items"]}
     oid = make_activity(org, "outbox可见性-阶段一")

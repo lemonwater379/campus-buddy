@@ -17,11 +17,10 @@ public class SeedRunner implements CommandLineRunner {
 
     public SeedRunner(JdbcTemplate jdbc) { this.jdbc = jdbc; }
 
-    /** hourOffset（任务 20，2026-11-12）：种子开始时间相对偏移小时数。四个种子依次传
-     *  0/2/4/6，避免 deadline 与开始时间完全相同。偏移是相对 now 的，每日 +24h 平移后
-     *  彼此的间隔保持不变，错开关系不会丢失。 */
+    /** 种子排期（任务 11，2026-11-29）：四场分两天、每天两场；从开始时间派生
+     *  截止提前 24 小时、时长 2 小时，避免任意启动小时和跨日偏移破坏排期。 */
     private long createActivity(long org, String title, String cat, String description, String conditions,
-                                String loc, int cap, LocalDateTime now, int hourOffset) {
+                                String loc, int cap, LocalDateTime start) {
         // 旧代码用 SELECT MAX(id) 取刚插入的活动，与 ApiController.create 是同一个并发错位问题；
         // 启动时虽单线程，仍改用可移植的列名数组取生成键，避免任何并发插入时串位。
         // 必须用 new String[]{"id"} 而不是 Statement.RETURN_GENERATED_KEYS：
@@ -39,10 +38,9 @@ public class SeedRunner implements CommandLineRunner {
             ps.setString(5, conditions);
             ps.setString(6, loc);
             ps.setInt(7, cap);
-            // 任务 20（2026-11-12）：四个种子用 hourOffset 错开报名截止与开始时间。
-            ps.setTimestamp(8, Timestamp.valueOf(now.plusDays(2).plusHours(hourOffset)));
-            ps.setTimestamp(9, Timestamp.valueOf(now.plusDays(3).plusHours(hourOffset)));
-            ps.setTimestamp(10, Timestamp.valueOf(now.plusDays(3).plusHours(hourOffset).plusHours(2)));
+            ps.setTimestamp(8, Timestamp.valueOf(start.minusHours(24)));
+            ps.setTimestamp(9, Timestamp.valueOf(start));
+            ps.setTimestamp(10, Timestamp.valueOf(start.plusHours(2)));
             return ps;
         }, keyHolder);
         return keyHolder.getKey().longValue();
@@ -99,6 +97,14 @@ public class SeedRunner implements CommandLineRunner {
         }
         long org = jdbc.queryForObject("SELECT id FROM app_user WHERE account='organizer'", Long.class);
         LocalDateTime now = LocalDateTime.now();
+        // 沿用项目已有的 JDBC 产品识别方式：同码保持 A 晚上 / B 白天，均为上海墙钟。
+        boolean mysql;
+        try (var con = jdbc.getDataSource().getConnection()) {
+            mysql = con.getMetaData().getDatabaseProductName().equalsIgnoreCase("MySQL");
+        } catch (Exception e) {
+            throw new IllegalStateException("无法识别数据库产品", e);
+        }
+        LocalDateTime firstStart = now.toLocalDate().plusDays(3).atTime(mysql ? 10 : 18, 0);
         // 任务 11（2026-11-08）：种子介绍/条件/地点写具体，不再是「演示活动 / 请准时参加」。
         // 只改文字，不加字段、不改计数结构（硬约束 6）：校区写进地点文本，水平/费用写进条件文本。
         // 校区口径：四处种子地点都在江安校区（digest 以「江安校区图书馆三楼」为例；演示活动无
@@ -109,20 +115,20 @@ public class SeedRunner implements CommandLineRunner {
         long a = createActivity(org, "羽毛球双打", "羽毛球",
                 "羽毛球双打，新手友好，欢迎一个人来；现场分组轮换，保证每人都能打上。",
                 "水平不限，免费参加；自带球拍，没有球拍可提前说一声",
-                "江安校区体育馆三楼", 4, now, 0);
+                "江安校区体育馆三楼，提前10分钟在一楼大厅集合", 4, firstStart);
         long b = createActivity(org, "桌游之夜", "桌游",
                 "本周玩卡坦岛。轻松桌游夜，有主持人带玩，新手友好，欢迎一个人来；狼人杀、卡坦岛、剧本杀轮着玩。",
                 "水平不限，免费参加；自带想玩的桌游也可以",
-                "江安校区活动中心201", 4, now, 2);
+                "江安校区活动中心201，提前10分钟在一楼大厅集合", 4, firstStart.plusHours(3));
         long c = createActivity(org, "学习组", "学习组",
-                "一起自习，互相监督、互不打扰；中途可以组队讨论题目，新手友好，欢迎一个人来。",
+                "高数安静自习，独立刷题、互相监督，全程不安排讨论；水平不限，新手友好，欢迎一个人来。请提前10分钟在江安校区图书馆一楼大厅集合，再一起前往三楼自习。",
                 "水平不限，免费参加；自带学习资料，学习时保持安静",
-                "江安校区图书馆三楼", 10, now, 4);
+                "江安校区图书馆三楼，提前10分钟在一楼大厅集合", 10, firstStart.plusDays(1));
         // D（2026-11-08 加）：留给轻度用户报，demo01 不预先报名；容量 6，地点含校区
         long d = createActivity(org, "羽毛球友谊赛", "羽毛球",
                 "羽毛球友谊赛，以球会友、切磋为主；新手友好，欢迎一个人来，现场分组保证每人都有上场机会。",
                 "水平不限，免费参加；自带球拍和水",
-                "江安校区体育馆三楼", 6, now, 6);
+                "江安校区体育馆三楼，提前10分钟在一楼大厅集合", 6, firstStart.plusDays(1).plusHours(3));
         // A: 3 正式；B: 4 正式 + 2 候补；C: 2 正式
         for (int i = 1; i <= 3; i++)
             jdbc.update("INSERT INTO participation(activity_id, user_id, status, joined_at, updated_at) VALUES (?,?, 'FORMAL', ?, ?)",
