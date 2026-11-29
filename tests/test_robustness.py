@@ -96,8 +96,8 @@ def reset():
     tok = login("organizer")
     if not tok:
         req("POST", "/register",
-            body={"account": "roboot", "password": "12345678", "nickname": "回归"})
-        tok = login("roboot", "12345678")
+            body={"account": "roboot", "password": "a12345678", "nickname": "回归"})
+        tok = login("roboot", "a12345678")
     s, env = req("POST", "/demo/reset", token=tok)
     assert env.get("success"), "demo/reset failed: %s %s" % (s, env)
     return login("organizer")
@@ -441,7 +441,7 @@ def main():
         check("A7 递补确认通知 [待修/环境]", False, "未拿到邀请")
 
     # ============ B1 对抗输入 ============
-    s, env = req("POST", "/register", body={"account": "    ", "password": "12345678"})
+    s, env = req("POST", "/register", body={"account": "    ", "password": "a12345678"})
     check("B1 [待修] 纯空格账号 → 4xx", is_4xx(s) and env.get("success") is False,
           "status=%s env=%s" % (s, str(env)[:160]))
     s, env = req("POST", "/register", body={"account": "robustblank", "password": "      "})

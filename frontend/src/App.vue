@@ -37,6 +37,7 @@
         </div>
         <!-- 任务 2（2026-11-21）：主题开关不再只给未登录态；登录后顶栏保留同一枚按钮，
              用户菜单与移动抽屉不再重复入口，避免同一状态出现两套开关。 -->
+        <button type="button" class="ghost accent-btn" @click="cycleAccent" :title="'配色：' + ACCENTS[accent]" :aria-label="'切换配色，当前' + ACCENTS[accent]"><span class="accent-dot" aria-hidden="true"></span><span class="theme-label">{{ ACCENTS[accent] }}</span></button>
         <button class="ghost theme-btn" @click="toggleTheme" :aria-pressed="darkMode"><span class="theme-icon">{{ darkMode ? '☀️' : '🌙' }}</span><span class="theme-label">{{ darkMode ? ' 浅色模式' : ' 深色模式' }}</span><span class="theme-label-short">{{ darkMode ? ' 浅色' : ' 深色' }}</span></button>
         <button v-if="user && !user.restricted" ref="menuBtn" type="button" class="menu-btn" @click="menuOpen = !menuOpen" :aria-expanded="menuOpen" aria-controls="mobile-nav" :aria-label="unread ? '菜单，通知未读 ' + unread + ' 条' : '菜单'">☰ 菜单<span v-if="unread" class="menu-unread-dot" aria-hidden="true"></span></button>
       </div>
@@ -44,7 +45,15 @@
     <div v-if="user && menuOpen" class="nav-backdrop" @click="closeDrawer()"></div>
   </header>
   <div class="site-notice">本网站仅用于课程设计展示使用，不对外开放</div>
-  <main :class="{'workspace-main': user && (view === 'hall' || view === 'roster')}" :inert="menuOpen">
+  <!-- 手机底部标签栏（≤640px 显示）：四个常用入口放在拇指区；个人资料、治理等次要入口仍在菜单抽屉。
+       文案不与顶栏导航同名，避免移动端测试按按钮名定位时出现歧义。 -->
+  <nav v-if="user && !user.restricted" class="tabbar" aria-label="常用入口" :inert="menuOpen">
+    <button type="button" :aria-current="navCurrent === 'hall' ? 'page' : undefined" @click="go('hall')"><span class="tab-ico" aria-hidden="true">⌂</span>大厅</button>
+    <button type="button" :aria-current="navCurrent === 'my' ? 'page' : undefined" @click="go('my')"><span class="tab-ico" aria-hidden="true">☰</span>我的</button>
+    <button type="button" class="tab-publish" :aria-current="navCurrent === 'publish' ? 'page' : undefined" @click="go('publish')"><span class="tab-ico" aria-hidden="true">＋</span>发活动</button>
+    <button type="button" :aria-current="navCurrent === 'notif' ? 'page' : undefined" @click="go('notif')" :aria-label="unread ? '消息，未读 ' + unread + ' 条' : '消息'"><span class="tab-ico" aria-hidden="true">✉<span v-if="unread" class="unread-badge">{{ unread > 99 ? '99+' : unread }}</span></span>消息</button>
+  </nav>
+  <main :class="{'workspace-main': user && (view === 'hall' || view === 'roster'), 'has-tabbar': user && !user.restricted}" :inert="menuOpen">
     <p v-if="user && !sessionSynced" class="session-sync-notice hint" role="status">{{ sessionSyncFailed ? '登录状态同步失败，保留本机已登录身份；联网后会自动重试。' : '正在同步登录状态，暂时显示本机已登录身份…' }}（{{ user.nickname }}）</p>
     <p v-if="user && !networkOnline" class="hint" role="status">当前离线，报名、退出等操作暂不可用，请联网并同步后再试。</p>
     <div v-if="msg && !authModal.visible" class="msg" :class="{'auth-success-toast': isAuthSuccessMsg(msg)}" :role="isAuthSuccessMsg(msg) ? 'status' : (!user && loginHint ? 'alert' : undefined)">{{ msg }}<button v-if="msgAction && msg === msgAction.text" class="ghost msg-action" @click="msgAction.run()">查看我报名的活动</button><button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
@@ -55,8 +64,13 @@
 
     <section v-if="!user && view!=='recovery' && view!=='register'" class="login-page">
       <div class="login-main">
-      <div class="hero-banner"><img src="/img/hero.webp?v=20261128-f5" alt="找个搭子：一起打球、玩桌游、学习" /></div>
-      <h2 class="login-welcome">欢迎来到找个搭子</h2>
+      <div class="hero">
+        <canvas ref="heroCanvas" class="hero-canvas" aria-hidden="true"></canvas>
+        <div class="hero-copy">
+          <h2 class="hero-title login-welcome">欢迎来到找个搭子</h2>
+          <p class="hero-sub">一个人不想去？发一条活动，同校的人就能报名。满员了排候补，有人退出按顺序递补。</p>
+        </div>
+      </div>
       <div class="card login auth-card">
       <h3>登录</h3>
       <form @submit.prevent="login">
@@ -205,7 +219,13 @@
         <label class="field-label" for="hall-mobile-search">搜索活动</label>
         <input id="hall-mobile-search" v-model="q" aria-label="搜索活动" placeholder="搜索名称、介绍、条件或地点" />
       </div>
-      <div v-if="!searchNoResult" class="hero-banner hall-hero"><img src="/img/hero.webp?v=20261128-f5" alt="找个搭子：一起打球、玩桌游、学习" /></div>
+      <div v-if="!searchNoResult" class="hero hall-hero">
+        <canvas ref="heroCanvas" class="hero-canvas" aria-hidden="true"></canvas>
+        <div class="hero-copy">
+          <h2 class="hero-title">今天想做点什么？<br>找个搭子一起去。</h2>
+          <p class="hero-sub">{{ hallSummary }}</p>
+        </div>
+      </div>
       <div class="card hall-tools">
         <input class="hall-search-desktop" v-model="q" aria-label="搜索活动" placeholder="试试搜：羽毛球、自习" />
         <!-- 2026-11-22：原「时间段」单下拉拆为「日期 × 时段（按开始时刻）」两维，标签可见；两维 AND 组合。 -->
@@ -267,13 +287,13 @@
       </div>
       <PagedList name="hall-active" stable-order @rendered="drawCapRings" label="大厅活动" :items="hallActiveCards" :page-size="API_PAGE_SIZE" :load-more="loadMoreHall" :has-more="hallHasMore" :busy="hallLoading || hallMoreBusy" :source-page="hallPage" :page-info="listPageInfo.hall" :session="token" :reset-key="[listEpoch.hall, q, category, campus, dateFilter, dateFilter === 'custom' ? datePick : '', timeSlot, onlyHasSeats].join('|')" v-slot="{ pageItems }">
       <div class="hall-grid">
-        <div v-for="a in pageItems" :key="a.id" class="card hall-card">
+        <div v-for="(a, i) in pageItems" :key="a.id" class="card hall-card" :style="catStyle(a.category, i)" @pointermove="spot">
           <div class="card-cover hall-cover"><img :src="coverImg(a)" alt="" loading="lazy" /></div>
           <div class="card-body">
             <div class="card-head">
               <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="startsTodayUpcoming(a)" class="badge badge-accent">今天就能去</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="statusLabel(a)" class="badge badge-full">{{ statusLabel(a) }}</span></button></h3>
               <span class="cap-ring-wrap" role="img" :aria-label="'已报名 ' + a.formal_count + '/' + a.capacity + ' 人'">
-                <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" aria-hidden="true"></canvas>
+                <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" aria-hidden="true"></canvas>
                 <span class="cap-ring-number" aria-hidden="true">{{ a.formal_count }}/{{ a.capacity }}</span>
               </span>
             </div>
@@ -302,13 +322,13 @@
         <summary>已结束的活动（{{ hallEndedCards.length }} 个）</summary>
         <PagedList name="hall-ended" stable-order @rendered="drawCapRings" label="已结束活动" :items="hallEndedCards" :page-size="API_PAGE_SIZE" :load-more="loadMoreHall" :has-more="hallHasMore" :busy="hallLoading || hallMoreBusy" :source-page="hallPage" :page-info="listPageInfo.hall" :session="token" :reset-key="listEpoch.hall" v-slot="{ pageItems }">
         <div class="hall-grid">
-          <div v-for="a in pageItems" :key="'ended-' + a.id" class="card hall-card">
+          <div v-for="(a, i) in pageItems" :key="'ended-' + a.id" class="card hall-card" :style="catStyle(a.category, i)">
             <div class="card-cover hall-cover"><img :src="coverImg(a)" alt="" loading="lazy" /></div>
             <div class="card-body">
               <div class="card-head">
                 <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="startsTodayUpcoming(a)" class="badge badge-accent">今天就能去</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="statusLabel(a)" class="badge badge-full">{{ statusLabel(a) }}</span></button></h3>
                 <span class="cap-ring-wrap" role="img" :aria-label="'已报名 ' + a.formal_count + '/' + a.capacity + ' 人'">
-                <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" aria-hidden="true"></canvas>
+                <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" aria-hidden="true"></canvas>
                 <span class="cap-ring-number" aria-hidden="true">{{ a.formal_count }}/{{ a.capacity }}</span>
               </span>
               </div>
@@ -1500,6 +1520,70 @@ function resetLoginPreviewScroll() {
 const darkMode = ref(localStorage.getItem('theme')
   ? localStorage.getItem('theme') === 'dark'
   : (typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches))
+// 配色方案（与深色模式独立组合，localStorage 'accent' 持久化）。
+const ACCENTS = { violet: '星紫', lagoon: '湖青', sunset: '晚霞' }
+const accent = ref(ACCENTS[localStorage.getItem('accent')] ? localStorage.getItem('accent') : 'violet')
+const heroCanvas = ref(null)
+// 类别色：卡片色条、类别徽章、名额环、星图共用（CSS 变量 --cat）。
+const CAT_COLORS = { 羽毛球: '#12b886', 桌游: '#e64980', 学习组: '#4c6ef5', 其他: '#f59f00' }
+function catStyle(category, i) { return { '--cat': CAT_COLORS[category] || CAT_COLORS['其他'], '--i': i } }
+// 卡片聚光：指针位置写进 CSS 变量，由 CSS 画跟随光斑（只在有鼠标的设备上可见）。
+function spot(e) {
+  const r = e.currentTarget.getBoundingClientRect()
+  e.currentTarget.style.setProperty('--mx', (e.clientX - r.left) + 'px')
+  e.currentTarget.style.setProperty('--my', (e.clientY - r.top) + 'px')
+}
+const reduceMotion = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+// 首屏星图：四种类别色的小点缓慢漂移，彼此靠近时连线——一个人找到搭子的样子。
+// 指针附近的点会被吸过来；页面隐藏时暂停；减少动态效果时只画一帧。
+let heroStop = null
+function startConstellation(cv) {
+  if (heroStop) heroStop()
+  if (!cv || typeof ResizeObserver === 'undefined') return
+  const ctx = cv.getContext('2d'), colors = Object.values(CAT_COLORS)
+  let w = 0, h = 0, raf = 0, pointer = null
+  const dots = []
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    w = cv.clientWidth; h = cv.clientHeight
+    cv.width = w * dpr; cv.height = h * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    const want = Math.round(Math.min(70, w * h / 5200))
+    while (dots.length < want) dots.push({ x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - .5) * .35, vy: (Math.random() - .5) * .35, r: 1.6 + Math.random() * 2.4, c: colors[dots.length % 4] })
+    dots.length = want
+  }
+  function frame() {
+    ctx.clearRect(0, 0, w, h)
+    for (const d of dots) {
+      if (pointer) { const dx = pointer.x - d.x, dy = pointer.y - d.y; if (dx * dx + dy * dy < 26000) { d.vx += dx / 9000; d.vy += dy / 9000 } }
+      d.vx *= .985; d.vy *= .985; d.x += d.vx; d.y += d.vy
+      if (d.x < 0 || d.x > w) d.vx *= -1
+      if (d.y < 0 || d.y > h) d.vy *= -1
+    }
+    for (let i = 0; i < dots.length; i++) for (let j = i + 1; j < dots.length; j++) {
+      const a = dots[i], b = dots[j], q = (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+      if (q < 9000) {
+        const g = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
+        g.addColorStop(0, a.c); g.addColorStop(1, b.c)
+        ctx.globalAlpha = (1 - q / 9000) * .55; ctx.strokeStyle = g; ctx.lineWidth = 1.1
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke()
+      }
+    }
+    ctx.globalAlpha = 1
+    for (const d of dots) { ctx.fillStyle = d.c; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill() }
+    if (!reduceMotion() && !document.hidden) raf = requestAnimationFrame(frame)
+  }
+  const host = cv.parentElement
+  const onMove = e => { const r = cv.getBoundingClientRect(); pointer = { x: e.clientX - r.left, y: e.clientY - r.top } }
+  const onLeave = () => { pointer = null }
+  const onVis = () => { cancelAnimationFrame(raf); if (!document.hidden) frame() }
+  const ro = new ResizeObserver(() => { resize(); if (reduceMotion()) frame() })
+  ro.observe(cv)
+  host.addEventListener('pointermove', onMove); host.addEventListener('pointerleave', onLeave)
+  document.addEventListener('visibilitychange', onVis)
+  resize(); frame()
+  heroStop = () => { cancelAnimationFrame(raf); ro.disconnect(); host.removeEventListener('pointermove', onMove); host.removeEventListener('pointerleave', onLeave); document.removeEventListener('visibilitychange', onVis); heroStop = null }
+}
+watch(heroCanvas, cv => startConstellation(cv))
 // 任务 4：演示模式开关。普通用户默认看不到页脚恢复按钮；演示时在地址后加
 // ?demo=1 一次即可开启（写入 localStorage 'demoMode'），页脚出现恢复入口与退出按钮。
 const demoMode = ref(localStorage.getItem('demoMode') === '1')
@@ -2060,9 +2144,16 @@ function normalizeNotif(n) {
 // 任务 9：深色模式切换（只用 REA v4 深色 token，见 style.css body.dark）。
 function applyTheme() {
   document.body.classList.toggle('dark', darkMode.value)
+  document.body.dataset.accent = accent.value
   localStorage.setItem('theme', darkMode.value ? 'dark' : 'light')
+  localStorage.setItem('accent', accent.value)
 }
-function toggleTheme() { darkMode.value = !darkMode.value; applyTheme(); drawCapRings() }
+function toggleTheme() { darkMode.value = !darkMode.value; applyTheme(); drawCapRings(false) }
+function cycleAccent() {
+  const keys = Object.keys(ACCENTS)
+  accent.value = keys[(keys.indexOf(accent.value) + 1) % keys.length]
+  applyTheme(); drawCapRings(false)
+}
 // 任务 4：退出演示模式（恢复按钮随之隐藏，功能本身保留，?demo=1 可再开）。
 function exitDemoMode() { demoMode.value = false; localStorage.removeItem('demoMode') }
 // 任务 2：报名是否可点——状态是前后端唯一口径（任务 1 定方案 (a) 后，
@@ -2358,6 +2449,14 @@ const dateFilterText = computed(() => {
   if (dateFilter.value === '周末') return '周末'
   if (dateFilter.value === 'custom') return datePick.value || '指定日期'
   return ''
+})
+// 首屏一句现况：可报名活动数与空余名额（已扣除有效预留，与卡片同口径）。
+const hallSummary = computed(() => {
+  if (hallLoading.value && !hall.value.length) return '正在看看大家都约了什么…'
+  const open = hall.value.filter(canSignup)
+  if (!open.length) return '现在还没有可报名的活动，发一个，等人来找你。'
+  const seats = open.reduce((n, a) => n + remainingSeats(a), 0)
+  return `${open.length} 个活动正在招人，还空着 ${seats} 个名额。`
 })
 const emptyHint = computed(() => {
   if (q.value) return `没有找到含「${q.value}」的活动，换个关键词试试`
@@ -3415,25 +3514,39 @@ async function saveEditCover(id) {
 // 大厅环不带该属性，仍写「正式/容量」，两处环弧口径一致。
 // 任务 12（2026-11-21）：实测文字-only 缩放时 canvas 固定 px 数字不变，故数字移出画布，
 // 由 .cap-ring-number（rem）叠加；画布不再 fillText，避免重影，role=img/aria-label 移到包裹层。
-function drawCapRings() {
+// v2：弧线为类别色 → 主题色渐变，首次出现时按 easeOutBack 弹性转到当前比例（列表依次错开）；
+// 切换深浅色 / 配色时传 false 直接重画终态。减少动态效果时一律直接画终态。
+function drawCapRings(animate = true) {
   const dark = darkMode.value
-  document.querySelectorAll('canvas.cap-ring').forEach(cv => {
+  const brand = getComputedStyle(document.body).getPropertyValue('--brand').trim() || '#6c4ef2'
+  const still = !animate || reduceMotion()
+  const ease = t => { const c = 1.6; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2 }
+  document.querySelectorAll('canvas.cap-ring').forEach((cv, idx) => {
     const formal = Number(cv.dataset.formal), cap = Number(cv.dataset.cap)
     if (!cap || Number.isNaN(formal)) return
     const ctx = cv.getContext('2d')
     const s = cv.width
-    ctx.clearRect(0, 0, s, s)
     const cx = s / 2, cy = s / 2, r = s / 2 - 9
-    ctx.lineWidth = 10
-    // 任务 13：深色模式空环轨道提亮到 0.45，避免空名额环看不见。
-    ctx.strokeStyle = dark ? 'rgba(240,239,236,0.45)' : 'rgba(20,20,19,0.12)'
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke()
-    const frac = Math.min(1, formal / cap)
-    if (frac > 0) {
-      ctx.strokeStyle = '#D97757'
-      ctx.lineCap = 'round'
-      ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke()
+    const target = Math.min(1, formal / cap), color = CAT_COLORS[cv.dataset.cat] || brand
+    const t0 = performance.now() + Math.min(idx, 12) * 60, dur = 900
+    function paint(now) {
+      const t = still ? 1 : Math.min(1, Math.max(0, (now - t0) / dur))
+      const frac = target * ease(t)
+      ctx.clearRect(0, 0, s, s)
+      ctx.lineWidth = 10
+      // 任务 13：深色模式空环轨道提亮，避免空名额环看不见。
+      ctx.strokeStyle = dark ? 'rgba(238,240,255,0.32)' : 'rgba(23,25,59,0.10)'
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke()
+      if (frac > 0.001) {
+        const g = ctx.createLinearGradient(0, 0, s, s)
+        g.addColorStop(0, color); g.addColorStop(1, brand)
+        ctx.strokeStyle = g
+        ctx.lineCap = 'round'
+        ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke()
+      }
+      if (t < 1) requestAnimationFrame(paint)
     }
+    paint(performance.now())
   })
 }
 // 任务 4（2026-11-16）：大厅三档排序：可直接报正式名额在前、已满员（只能候补）

@@ -84,9 +84,9 @@ def login(acc, pwd="Dazi@2026!"):
 
 def register(acc, nickname):
     s, env = req("POST", "/register",
-                 body={"account": acc, "password": "12345678", "nickname": nickname})
+                 body={"account": acc, "password": "a12345678", "nickname": nickname})
     assert env.get("success"), f"register {acc} failed: {s} {env}"
-    return login(acc, "12345678")
+    return login(acc, "a12345678")
 
 
 def detail(token, aid):
@@ -179,8 +179,8 @@ def main():
     try:
         tok0 = login("organizer")
     except AssertionError:
-        req("POST", "/register", body={"account": "auditboot", "password": "12345678", "nickname": "审计"})
-        tok0 = login("auditboot", "12345678")
+        req("POST", "/register", body={"account": "auditboot", "password": "a12345678", "nickname": "审计"})
+        tok0 = login("auditboot", "a12345678")
     s, env = req("POST", "/demo/reset", token=tok0)
     assert env.get("success"), f"reset failed: {s} {env}"
 

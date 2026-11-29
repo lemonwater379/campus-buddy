@@ -623,6 +623,15 @@ public class ApiV1Controller {
 
     // ---- 活动大厅 ----
 
+    /** 大厅与「我发布的」共用的人数列（活动别名 a），含一个占位符：Java 侧当前时间。
+     *  预留数不用数据库 now()：部署库时区可能是 UTC，而邀请过期时间存的是东八区墙钟，
+     *  用 now() 会把仍有效的邀请算成过期、名额显示偏多（SRS §5.1 显示可用名额须扣除预留）。 */
+    private static final String COUNT_COLUMNS =
+            "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='FORMAL') AS formal_count, " +
+            "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='WAITING') AS waiting_count, " +
+            "(SELECT COUNT(*) FROM invitation i JOIN participation p ON p.id=i.participation_id " +
+            " WHERE p.activity_id=a.id AND i.status='PENDING' AND i.expires_at > ?) AS reserved_count ";
+
     @GetMapping("/activities")
     public ResponseEntity<String> activities(
             @RequestParam(required = false) String q,
@@ -659,13 +668,11 @@ public class ApiV1Controller {
         long offset = (long) (pp[0] - 1) * pp[1];
         Object[] filterArgs = args.toArray();
         long total = jdbc.queryForObject("SELECT COUNT(*) " + fromWhere, Long.class, filterArgs);
-        String sql = "SELECT a.*, u.nickname AS organizer_name, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='FORMAL') AS formal_count, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='WAITING') AS waiting_count, " +
-                "(SELECT COUNT(*) FROM invitation i JOIN participation p ON p.id=i.participation_id " +
-                " WHERE p.activity_id=a.id AND i.status='PENDING' AND i.expires_at > now()) AS reserved_count " +
+        String sql = "SELECT a.*, u.nickname AS organizer_name, " + COUNT_COLUMNS +
                 fromWhere + "ORDER BY a.start_time, a.id LIMIT " + pp[1] + " OFFSET " + offset;
-        var rows = jdbc.queryForList(sql, filterArgs);
+        List<Object> listArgs = new ArrayList<>(List.of(Timestamp.valueOf(LocalDateTime.now())));
+        listArgs.addAll(args);
+        var rows = jdbc.queryForList(sql, listArgs.toArray());
         if (me != null && !rows.isEmpty()) {
             List<Object> statusArgs = new ArrayList<>(rows.size() + 1);
             statusArgs.add(me);
@@ -1292,11 +1299,9 @@ public class ApiV1Controller {
                 "SELECT a.*, " +
                 // 阶段四 CEM-09：同 /my，下架活动保留展示并附带标记。
                 "(SELECT COALESCE(d.delisted,0) FROM activity_delist d WHERE d.activity_id=a.id) AS delisted, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='FORMAL') AS formal_count, " +
-                "(SELECT COUNT(*) FROM participation p WHERE p.activity_id=a.id AND p.status='WAITING') AS waiting_count, " +
-                "(SELECT COUNT(*) FROM invitation i JOIN participation p ON p.id=i.participation_id " +
-                " WHERE p.activity_id=a.id AND i.status='PENDING' AND i.expires_at > now()) AS reserved_count " +
-                "FROM activity a WHERE a.organizer_id=? ORDER BY a.start_time, a.id", me);
+                COUNT_COLUMNS +
+                "FROM activity a WHERE a.organizer_id=? ORDER BY a.start_time, a.id",
+                Timestamp.valueOf(LocalDateTime.now()), me);
         int[] pp = ApiSupport.pagination(page, pageSize);
         return support.json(support.ok(ApiSupport.page(rows, pp[0], pp[1])), HttpStatus.OK);
     }
