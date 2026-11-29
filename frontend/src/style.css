@@ -1430,6 +1430,12 @@ header {
   background: color-mix(in srgb, var(--bg) 74%, transparent);
   -webkit-backdrop-filter: saturate(1.6) blur(16px); backdrop-filter: saturate(1.6) blur(16px);
 }
+/* 修复（2026-11-29，视觉 v2 移动端回归）：header 的 backdrop-filter 使 header 成为
+   fixed 子元素（抽屉 #mobile-nav）的包含块，抽屉关闭态 translateX(105%) 的位置
+   因此计入文档横向溢出——移动端布局视口被撑宽（412→769），大厅横向溢出且后续
+   页面点击坐标整体错位。在根元素钳制横向溢出：clip 不创建滚动容器，
+   不影响 sticky 顶栏与抽屉动画；不支持 clip 的引擎忽略此行、行为与此前一致。 */
+html, body { overflow-x: clip; }
 header h1 { font-weight: 800; letter-spacing: -.02em; }
 .logo { transition: transform .5s var(--ease-spring); }
 .logo:hover { transform: rotate(-8deg) scale(1.08); }
