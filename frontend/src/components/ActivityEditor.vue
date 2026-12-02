@@ -2,8 +2,33 @@
   <form class="reschedule-box activity-editor" novalidate @submit.prevent="submit" :aria-busy="busy">
     <h4>{{ timeOnly ? '修改时间' : '编辑活动' }}（仅报名截止前）</h4>
     <p class="hint">保留原活动和报名记录；保存会通知受影响成员。{{ timeOnly ? '仅提交三个时间字段。' : '可修改名称、类别、介绍、参与条件、地点、容量和三个时间。' }}</p>
-    <fieldset :disabled="busy || !editable">
-      <template v-for="field in visibleFields" :key="field.key">
+    <fieldset v-if="!timeOnly" class="editor-group" :disabled="busy || !editable">
+      <legend>基本信息</legend>
+      <template v-for="field in visibleFields.filter(f => ['title', 'category'].includes(f.key))" :key="field.key">
+        <label class="field-label" :for="prefix + field.key">{{ field.label }}{{ field.required ? '（必填）' : '（可选）' }}</label>
+        <select v-if="field.key === 'category'" :id="prefix + field.key" v-model="draft[field.key]" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @change="errors[field.key] = ''">
+          <option value="">请选择类别</option><option>羽毛球</option><option>桌游</option><option>学习组</option><option>其他</option>
+        </select>
+        <textarea v-else-if="['description', 'conditions'].includes(field.key)" :id="prefix + field.key" v-model="draft[field.key]" rows="3" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @input="errors[field.key] = ''"></textarea>
+        <input v-else :id="prefix + field.key" v-model="draft[field.key]" :type="field.key === 'capacity' ? 'number' : 'text'" :min="field.key === 'capacity' ? 1 : undefined" :max="field.key === 'capacity' ? 100 : undefined" :step="field.key === 'capacity' ? 1 : undefined" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @input="errors[field.key] = ''" />
+        <p :id="prefix + field.key + '-hint'" class="field-hint" :class="{ 'warn-hint': errors[field.key] }" :role="errors[field.key] ? 'alert' : undefined">{{ errors[field.key] || field.hint }}</p>
+      </template>
+    </fieldset>
+    <fieldset v-if="!timeOnly" class="editor-group" :disabled="busy || !editable">
+      <legend>活动介绍</legend>
+      <template v-for="field in visibleFields.filter(f => ['description', 'conditions'].includes(f.key))" :key="field.key">
+        <label class="field-label" :for="prefix + field.key">{{ field.label }}{{ field.required ? '（必填）' : '（可选）' }}</label>
+        <select v-if="field.key === 'category'" :id="prefix + field.key" v-model="draft[field.key]" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @change="errors[field.key] = ''">
+          <option value="">请选择类别</option><option>羽毛球</option><option>桌游</option><option>学习组</option><option>其他</option>
+        </select>
+        <textarea v-else-if="['description', 'conditions'].includes(field.key)" :id="prefix + field.key" v-model="draft[field.key]" rows="3" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @input="errors[field.key] = ''"></textarea>
+        <input v-else :id="prefix + field.key" v-model="draft[field.key]" :type="field.key === 'capacity' ? 'number' : 'text'" :min="field.key === 'capacity' ? 1 : undefined" :max="field.key === 'capacity' ? 100 : undefined" :step="field.key === 'capacity' ? 1 : undefined" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @input="errors[field.key] = ''" />
+        <p :id="prefix + field.key + '-hint'" class="field-hint" :class="{ 'warn-hint': errors[field.key] }" :role="errors[field.key] ? 'alert' : undefined">{{ errors[field.key] || field.hint }}</p>
+      </template>
+    </fieldset>
+    <fieldset class="editor-group" :disabled="busy || !editable">
+      <legend>{{ timeOnly ? '报名与活动时间' : '时间、地点与人数' }}</legend>
+      <template v-for="field in visibleFields.filter(f => ['location', 'capacity', 'deadline', 'start_time', 'end_time'].includes(f.key))" :key="field.key">
         <label class="field-label" :for="prefix + field.key">{{ field.label }}{{ field.required ? '（必填）' : '（可选）' }}</label>
         <select v-if="field.key === 'category'" :id="prefix + field.key" v-model="draft[field.key]" :aria-invalid="!!errors[field.key]" :aria-describedby="prefix + field.key + '-hint'" @change="errors[field.key] = ''">
           <option value="">请选择类别</option><option>羽毛球</option><option>桌游</option><option>学习组</option><option>其他</option>
@@ -25,9 +50,11 @@
       <button v-if="conflict.latest" type="button" class="primary" :disabled="busy" @click="reviewLatest">已核对，保留我的修改并采用新版本</button>
     </div>
     <p v-if="error" class="field-hint warn-hint" role="alert">{{ error }}</p>
-    <button type="submit" class="primary" :disabled="busy || !editable || !!conflict || !version">{{ busy ? '提交中…' : '确认修改' }}</button>
-    <button type="button" class="ghost" @click="$emit('close')">取消</button>
-    <button v-if="!version && !conflict" type="button" class="ghost" :disabled="busy" @click="fetchLatest">重新读取版本</button>
+    <div class="editor-actions">
+      <button type="submit" class="primary" :disabled="busy || !editable || !!conflict || !version">{{ busy ? '提交中…' : '确认修改' }}</button>
+      <button type="button" class="ghost" @click="$emit('close')">取消</button>
+      <button v-if="!version && !conflict" type="button" class="ghost" :disabled="busy" @click="fetchLatest">重新读取版本</button>
+    </div>
   </form>
 </template>
 

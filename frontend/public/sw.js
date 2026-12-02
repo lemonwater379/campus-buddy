@@ -1,7 +1,7 @@
 // 找个搭子 · 最小 service worker（2026-11-10）：只为让手机能“安装到主屏幕”，不做激进缓存。
 // 策略全部是网络优先、离线才用缓存，避免发新版后用户还看到旧版；/api 请求不拦截、不缓存。
-const CACHE = 'campus-buddy-v1'
-const CORE = ['/', '/index.html', '/manifest.json', '/img/logo.webp', '/img/hero.webp', '/img/cover-1.webp', '/img/cover-2.webp', '/img/cover-3.webp', '/icon-192.png', '/icon-512.png']
+const CACHE = 'campus-buddy-v2'
+const CORE = ['/', '/index.html', '/manifest.json', '/favicon.svg', '/img/hero.webp?v=20261128-f5', '/img/cover-1.webp', '/img/cover-2.webp', '/img/cover-3.webp', '/icon-192.png', '/icon-512.png']
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()))
 })

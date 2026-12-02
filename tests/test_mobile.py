@@ -66,8 +66,8 @@ def run_android(p):
     pg.locator("details.demo-login summary").click()
     pg.locator("#quick-account").select_option(label="组织者")
     pg.get_by_role("button", name="以该身份进入").click(); pg.wait_for_timeout(1200)
-    # 2026-11-29 裁定：双入口同名合理、测试定位限定大厅常驻按钮。
-    pg.locator("button.hall-publish").click(); pg.wait_for_timeout(800)
+    # 2026-11-30 大厅常驻发布按钮已按用户指令删除，改走底部标签栏「发活动」。
+    pg.locator("button.tab-publish").click(); pg.wait_for_timeout(800)
     pg.locator("input").nth(3).fill("安卓手机测试") if False else None
     # publish form: inputs in order title, location, capacity, deadline, start, end;
     # description / conditions are textareas (2026-11-16 T11), no longer inputs.

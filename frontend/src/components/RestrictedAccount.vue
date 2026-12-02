@@ -85,5 +85,5 @@ onMounted(load)
 .restricted-page textarea { box-sizing: border-box; width: 100%; margin-bottom: 12px; }
 .restricted-page p { overflow-wrap: anywhere; }
 .restricted-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
-.restricted-record { border-top: 1px solid var(--border, #ddd); padding: 8px 0; }
+.restricted-record { border-top: 1px solid var(--line); padding: 8px 0; }
 </style>
