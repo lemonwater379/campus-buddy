@@ -15,18 +15,21 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 
-const props = defineProps({ items: { type: Array, default: () => [] } })
+const props = defineProps({ items: { type: Array, default: () => [] }, onJump: { type: Function, default: null } })
 const open = ref(typeof window === 'undefined' || window.innerWidth > 640)
 const current = ref(props.items[0]?.id || '')
 let observer = null
 
-function jump(id) {
-  const el = document.getElementById(id)
-  if (!el) return
-  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
-  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
-  el.focus({ preventScroll: true })
+async function jump(id) {
+  if (props.onJump) await props.onJump(id)
+  else {
+    const el = document.getElementById(id)
+    if (!el) return
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
+    el.focus({ preventScroll: true })
+  }
   current.value = id
   if (window.innerWidth <= 640) open.value = false
 }

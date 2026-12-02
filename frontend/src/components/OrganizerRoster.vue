@@ -8,7 +8,7 @@
     </div>
     <p v-if="busy" class="hint" role="status">{{ native ? '正在读取本类名单…' : '正在读取完整名单（已读 ' + state.items.length + ' 条）…' }}</p>
     <div v-if="error" class="load-error" role="alert"><p>{{ error }}；{{ native ? '当前页已保留，可重试原失败页。' : '已读名单保留，未读部分不代表无人报名。' }}</p><button type="button" class="ghost" :disabled="busy" @click="$emit('retry')">{{ native ? '重试本类名单' : '继续读取名单' }}</button></div>
-    <div :id="uid + '-panel-' + state.tab" role="tabpanel" :aria-labelledby="uid + '-tab-' + state.tab" tabindex="0">
+    <div :id="uid + '-panel-' + state.tab" :data-list="'roster-' + state.tab.toLowerCase()" role="tabpanel" :aria-labelledby="uid + '-tab-' + state.tab" tabindex="0">
       <table v-if="pageItems.length" class="roster-table">
         <caption class="sr-only">{{ types.find(type => type.key === state.tab)?.label }}</caption>
         <thead>
@@ -33,11 +33,7 @@
       </table>
       <p v-if="!rows.length && complete" class="meta">{{ state.tab === 'FORMAL' ? '暂无正式成员。' : state.tab === 'INVITED' ? '暂无待确认。' : '暂无候补。' }}</p>
       <p v-else-if="!rows.length" class="meta">本类名单尚未读取完整，请等待或继续读取；不能据此判断为空。</p>
-      <div v-if="rows.length" class="inline-actions" aria-label="本类名单分页">
-        <button type="button" class="ghost" :disabled="busy || page <= 1" @click="$emit('page', state.tab, page - 1)">上一页</button>
-        <span role="status">第 {{ page }} / {{ Math.max(1, Math.ceil(totalFor(state.tab) / size)) }} 页{{ complete ? '' : '（已读部分）' }}</span>
-        <button type="button" class="ghost" :disabled="busy || page * size >= totalFor(state.tab)" @click="$emit('page', state.tab, page + 1)">下一页</button>
-      </div>
+      <PaginationControls v-if="rows.length && pages > 1" label="本类名单" :page="page" :pages="pages" :busy="busy" @page="target => $emit('page', state.tab, target)" />
     </div>
     <p class="hint">名单只显示昵称与参与状态，不含联系方式，仅组织者可见。</p>
   </div>
@@ -45,6 +41,7 @@
 
 <script setup>
 import { computed, getCurrentInstance } from 'vue'
+import PaginationControls from './PaginationControls.vue'
 const props = defineProps({ state: Object, userId: [String, Number], invitations: Array, locked: Boolean, refreshing: Boolean })
 const emit = defineEmits(['tab', 'page', 'retry', 'refresh', 'remove'])
 const uid = 'roster-' + getCurrentInstance().uid
@@ -59,6 +56,7 @@ const types = [{ key: 'FORMAL', label: '正式名单' }, { key: 'INVITED', label
 const rowsFor = key => native.value ? props.state.sections[key].items : props.state.items.filter(r => r.status === key)
 const totalFor = key => native.value ? props.state.sections[key].total : rowsFor(key).length
 const rows = computed(() => rowsFor(props.state.tab))
+const pages = computed(() => Math.max(1, Math.ceil(totalFor(props.state.tab) / size.value)))
 const page = computed(() => native.value ? section.value.page : Math.min(props.state.pages[props.state.tab], Math.max(1, Math.ceil(rows.value.length / size.value))))
 const pageItems = computed(() => native.value ? rows.value : rows.value.slice((page.value - 1) * size.value, page.value * size.value))
 function expires(r) {

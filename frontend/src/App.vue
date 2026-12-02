@@ -2,7 +2,7 @@
   <header>
     <div class="header-shell">
       <div class="header-brand">
-        <img class="logo" src="/img/logo.webp" alt="" />
+        <LogoMark class="logo" aria-hidden="true" />
         <h1>找个搭子</h1>
       </div>
       <nav v-if="user && !user.restricted" id="mobile-nav" ref="mobileNav" aria-label="站点导航" :class="{open: menuOpen}" @touchstart="onDrawerTouchStart" @touchend="onDrawerTouchEnd">
@@ -42,24 +42,27 @@
         <button v-if="user && !user.restricted" ref="menuBtn" type="button" class="menu-btn" @click="menuOpen = !menuOpen" :aria-expanded="menuOpen" aria-controls="mobile-nav" :aria-label="unread ? '菜单，通知未读 ' + unread + ' 条' : '菜单'">☰ 菜单<span v-if="unread" class="menu-unread-dot" aria-hidden="true"></span></button>
       </div>
     </div>
-    <div v-if="user && menuOpen" class="nav-backdrop" @click="closeDrawer()"></div>
+    <div v-if="user" class="nav-backdrop" :class="{show: menuOpen}" @click="closeDrawer()"></div>
   </header>
   <div class="site-notice">本网站仅用于课程设计展示使用，不对外开放</div>
   <!-- 手机底部标签栏（≤640px 显示）：四个常用入口放在拇指区；个人资料、治理等次要入口仍在菜单抽屉。
        文案不与顶栏导航同名，避免移动端测试按按钮名定位时出现歧义。 -->
   <nav v-if="user && !user.restricted" class="tabbar" aria-label="常用入口" :inert="menuOpen">
-    <button type="button" :aria-current="navCurrent === 'hall' ? 'page' : undefined" @click="go('hall')"><span class="tab-ico" aria-hidden="true">⌂</span>大厅</button>
-    <button type="button" :aria-current="navCurrent === 'my' ? 'page' : undefined" @click="go('my')"><span class="tab-ico" aria-hidden="true">☰</span>我的</button>
-    <button type="button" class="tab-publish" :aria-current="navCurrent === 'publish' ? 'page' : undefined" @click="go('publish')"><span class="tab-ico" aria-hidden="true">＋</span>发活动</button>
-    <button type="button" :aria-current="navCurrent === 'notif' ? 'page' : undefined" @click="go('notif')" :aria-label="unread ? '消息，未读 ' + unread + ' 条' : '消息'"><span class="tab-ico" aria-hidden="true">✉<span v-if="unread" class="unread-badge">{{ unread > 99 ? '99+' : unread }}</span></span>消息</button>
+    <button type="button" :aria-current="navCurrent === 'hall' ? 'page' : undefined" @click="go('hall')"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg></span>大厅</button>
+    <button type="button" :aria-current="navCurrent === 'my' ? 'page' : undefined" @click="go('my')"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 5h.01" /><path d="M3 12h.01" /><path d="M3 19h.01" /><path d="M8 5h13" /><path d="M8 12h13" /><path d="M8 19h13" /></svg></span>我的</button>
+    <button type="button" class="tab-publish" :aria-current="navCurrent === 'publish' ? 'page' : undefined" @click="go('publish')"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="12" cy="12" r="10" /><path d="M8 12h8" /><path d="M12 8v8" /></svg></span>发活动</button>
+    <button type="button" :aria-current="navCurrent === 'notif' ? 'page' : undefined" @click="go('notif')" :aria-label="unread ? '消息，未读 ' + unread + ' 条' : '消息'"><span class="tab-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" /><rect x="2" y="4" width="20" height="16" rx="2" /></svg><span v-if="unread" class="unread-badge">{{ unread > 99 ? '99+' : unread }}</span></span>消息</button>
   </nav>
   <main :class="{'workspace-main': user && (view === 'hall' || view === 'roster'), 'has-tabbar': user && !user.restricted}" :inert="menuOpen">
     <p v-if="user && !sessionSynced" class="session-sync-notice hint" role="status">{{ sessionSyncFailed ? '登录状态同步失败，保留本机已登录身份；联网后会自动重试。' : '正在同步登录状态，暂时显示本机已登录身份…' }}（{{ user.nickname }}）</p>
     <p v-if="user && !networkOnline" class="hint" role="status">当前离线，报名、退出等操作暂不可用，请联网并同步后再试。</p>
-    <div v-if="msg && !authModal.visible" class="msg" :class="{'auth-success-toast': isAuthSuccessMsg(msg)}" :role="isAuthSuccessMsg(msg) ? 'status' : (!user && loginHint ? 'alert' : undefined)">{{ msg }}<button v-if="msgAction && msg === msgAction.text" class="ghost msg-action" @click="msgAction.run()">查看我报名的活动</button><button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
+    <div v-if="msg && !authModal.visible" class="msg" :class="{'auth-success-toast': isAuthSuccessMsg(msg)}" :role="isAuthSuccessMsg(msg) ? 'status' : (!user && loginHint ? 'alert' : undefined)"><span class="msg-text">{{ msg }}<button v-if="msgAction && msg === msgAction.text" class="ghost msg-action" @click="msgAction.run()">查看我报名的活动</button></span><button class="msg-close" @click="msg=''" aria-label="关闭提示">×</button></div>
     <div v-if="withdrawNotice" class="msg withdraw-notice" aria-live="polite">
+      <span class="msg-text">
       <b>{{ withdrawNoticeBusy ? (signupPending ? '等待确认…' : '正在报名…') : withdrawNotice.text }}</b>
-      <span v-if="!withdrawNoticeBusy">随时可以</span><button v-show="!withdrawNoticeBusy" class="link-btn" :disabled="signupLocked" @click="resignupFromNotice">重新报名</button><button type="button" class="msg-close" @click="withdrawNotice = null" aria-label="关闭退出提示">×</button>
+      <span v-if="!withdrawNoticeBusy">随时可以</span><button v-show="!withdrawNoticeBusy" class="link-btn" :disabled="signupLocked" @click="resignupFromNotice">重新报名</button>
+      </span>
+      <button type="button" class="msg-close" @click="withdrawNotice = null" aria-label="关闭退出提示">×</button>
     </div>
 
     <section v-if="!user && view!=='recovery' && view!=='register'" class="login-page">
@@ -72,6 +75,7 @@
         </div>
       </div>
       <div class="card login auth-card">
+      <LogoMark class="login-logo" :size="48" />
       <h3>登录</h3>
       <form @submit.prevent="login">
         <label class="field-label" for="login-account">账号（必填）</label>
@@ -86,7 +90,8 @@
         <button id="login-submit" type="submit" class="primary auth-primary" :disabled="loginBusy">{{ loginBusy ? '提交中…' : '登录' }}</button>
       </form>
       <details class="demo-login">
-        <summary>演示：以以下身份进入</summary>
+        <summary>课程演示账号（仅用于试看）</summary>
+        <p class="hint demo-login-note">以下是课程演示账号，仅用于试看，不是注册入口。</p>
         <select id="quick-account" v-model="quickAccount" aria-label="演示账号选择">
           <option value="">请选择账号</option>
           <option value="organizer">组织者</option>
@@ -95,7 +100,7 @@
           <option value="demo05">同学5（桌游候补）</option>
         </select>
         <button type="button" class="ghost" @click="quick(quickAccount)">以该身份进入（演示）</button>
-        <p class="hint">演示账号一键进入，无需输入密码。</p>
+        <p class="hint">可一键进入演示账号，无需输入密码。</p>
       </details>
       <template v-if="isCapacitor">
       <label class="field-label" for="login-apibase">后端地址（仅手机 App 用）</label>
@@ -103,7 +108,7 @@
       <p class="hint">手机 App 才填后端地址，如 http://192.168.1.5:8080；网页 / PWA 留空，用当前地址。</p>
       </template>
       <button type="button" class="ghost recovery-entry" @click="go('recovery')">忘记密码 / 账号被封禁？提交恢复申请</button>
-      <div class="auth-switch-row">还没有账号？<button type="button" class="link-btn" @click="goAuth('register')">注册新账号</button></div>
+      <div class="auth-switch-row">还没有账号？<button type="button" class="primary auth-register-link" @click="goAuth('register')">注册新账号</button></div>
       </div>
       </div>
       <aside class="card login-hall-aside" aria-labelledby="login-hall-title">
@@ -115,7 +120,7 @@
           </select>
         </label>
         <div class="login-hall-summary">
-          <PagedList name="login-preview" label="大厅活动预览" :items="loginHall" :page-size="10" :page-info="listPageInfo['login-preview']" :request="api" :path="'/activities?' + pageQuerySize(10)" :session="token" :reset-key="listEpoch.login" :scroll-on-page="false" @rendered="resetLoginPreviewScroll" :map-items="rows => hallOrder(rows.filter(a => a.status !== 'CANCELLED'))" v-slot="{ pageItems }">
+          <PagedList name="login-preview" label="大厅活动预览" :items="loginHall" :page-size="10" :page-info="listPageInfo['login-preview']" :request="api" :path="'/activities?' + pageQuerySize(10)" :session="token" :reset-key="listEpoch.login" :scroll-on-page="false" @rendered="resetLoginPreviewScroll" :map-items="rows => hallOrder(rows.filter(a => a.status !== 'CANCELLED' && !hallStaleEnded(a)))" v-slot="{ pageItems }">
           <div ref="loginPreviewItems" class="login-preview-items">
           <p v-for="a in filterLoginPreview(pageItems)" :key="'login-hall-' + a.id">{{ a.title }} <span class="login-preview-category">{{ a.category }}</span> · {{ campusLabel(a.location) || '校区未注明' }} · 已报名 {{ a.formal_count }}/{{ a.capacity }}<span v-if="a.start_time"> · {{ fmtWeekdayHM(a.start_time) }}</span><span v-if="a.status === 'ENDED'"> · 已结束</span><span v-else-if="isFull(a)"> · 已满员</span><span v-else-if="deadlinePassed(a)"> · 已截止</span></p>
           <p v-if="!filterLoginPreview(pageItems).length" class="hint login-preview-empty">{{ loginPreviewEmptyText }}</p>
@@ -128,7 +133,7 @@
     <section v-if="!user && view==='register'" class="register-page">
       <!-- 任务 1（2026-11-21）：字段级校验失败用页顶大横幅 + 字段提示放大加粗；
            服务端结果型失败仍走既有居中浮层，两者不叠加。 -->
-      <div v-if="regFormError" class="msg reg-form-error" role="alert" aria-live="assertive">{{ regFormError }}</div>
+      <div v-if="regFormError" class="msg reg-form-error" role="alert" aria-live="assertive"><span class="msg-text">{{ regFormError }}</span></div>
       <h2 class="login-welcome">欢迎加入找个搭子</h2>
       <p class="meta login-sub">注册后可报名活动、接收递补通知；站内只用昵称展示，不公开联系方式。</p>
       <div class="card auth-card">
@@ -155,7 +160,7 @@
           </div>
           <p id="reg-confirm-slot" class="field-slot" :class="{'field-error': regConfirmError}" :role="regConfirmError ? 'alert' : undefined">{{ regConfirmError || '请再次输入密码，两次保持一致' }}</p>
           <label class="field-label" for="reg-nickname">昵称（可选）</label>
-          <input id="reg-nickname" v-model="nickname" placeholder="不填则取账号前 30 字" autocomplete="nickname" @blur="onRegBlur('nickname')" @input="onRegInput('nickname')" :aria-invalid="regErrors.nickname ? 'true' : undefined" aria-describedby="reg-nickname-slot" />
+          <input id="reg-nickname" name="nickname" v-model="nickname" placeholder="不填则取账号前 30 字" autocomplete="nickname" @blur="onRegBlur('nickname')" @input="onRegInput('nickname')" :aria-invalid="regErrors.nickname ? 'true' : undefined" aria-describedby="reg-nickname-slot" />
           <p id="reg-nickname-slot" class="field-slot" :class="{'field-error': regErrors.nickname}" :role="regErrors.nickname ? 'alert' : undefined">{{ regErrors.nickname || '可不填；不填时用账号前 30 字，最多 30 字。' }}</p>
           <button id="reg-submit" type="submit" class="primary auth-primary" :disabled="registerBusy">{{ registerBusy ? '提交中…' : '注册新账号' }}</button>
         </form>
@@ -166,7 +171,26 @@
 
     <RestrictedAccount v-if="user?.restricted && view === 'restricted'" :api="api" :format-time="fmtWeek" @recovery="go('recovery')" @restored="restoreOrdinarySession" @logout="logout" />
     <section v-if="(!user || user.restricted) && view==='recovery'" class="login-page recovery-page">
-      <div class="card recovery-card">
+      <template v-if="recoveryStep === 'nav'">
+        <div class="recovery-toolbar recovery-nav-toolbar">
+          <h2>账号恢复</h2>
+          <button type="button" class="ghost recovery-login-btn" @click="backToLogin">← 返回登录</button>
+        </div>
+        <p v-if="recoveryMine && recoveryMine.id" class="saved-creds">
+          本机已保存申请：编号 <b>{{ recoveryMine.id }}</b><span v-if="recoveryMine.query_token">，查询凭据 <b>{{ recoveryMine.query_token }}</b></span>
+        </p>
+        <div class="recovery-options" aria-label="账号恢复功能">
+          <button type="button" class="card recovery-option" @click="recoveryStep = 'apply'"><span class="recovery-option-title">提交恢复申请</span><span class="meta">忘记密码或账号被封禁时，提交申请请管理员审核。</span></button>
+          <button type="button" class="card recovery-option" @click="recoveryStep = 'query'"><span class="recovery-option-title">查询申请进度</span><span class="meta">凭申请编号与查询凭据查看审核状态。</span></button>
+          <button type="button" class="card recovery-option" @click="recoveryStep = 'reset'"><span class="recovery-option-title">使用重置凭据</span><span class="meta">用管理员转交的重置凭据设置新密码。</span></button>
+        </div>
+      </template>
+      <template v-else>
+        <div class="recovery-toolbar recovery-panel-toolbar">
+          <button type="button" class="ghost recovery-back-btn" @click="recoveryStep = 'nav'">← 返回导航</button>
+          <button type="button" class="ghost recovery-login-btn" @click="backToLogin">← 返回登录</button>
+        </div>
+        <div v-if="recoveryStep === 'apply'" class="card recovery-card">
         <h3>账号恢复申请</h3>
         <p class="meta">忘记密码、或账号被封禁需要复核，都可在这里提交申请。提交后请保存好申请编号与查询凭据，凭据只显示一次。</p>
         <p v-if="recoveryMine && recoveryMine.id" class="saved-creds">
@@ -185,8 +209,11 @@
         <textarea id="rec-reason" v-model="recoveryForm.reason" rows="3" maxlength="2000" placeholder="说明情况，如忘记密码、对封禁有异议"></textarea>
         <button class="primary" :disabled="recoveryBusy" @click="submitRecovery">{{ recoveryBusy ? '提交中…' : '提交申请' }}</button>
       </div>
-      <div class="card recovery-card">
+        <div v-else-if="recoveryStep === 'query'" class="card recovery-card">
         <h3>查询申请进度</h3>
+        <p v-if="recoveryMine && recoveryMine.id" class="saved-creds">
+          本机已保存申请：编号 <b>{{ recoveryMine.id }}</b><span v-if="recoveryMine.query_token">，查询凭据 <b>{{ recoveryMine.query_token }}</b></span>
+        </p>
         <label class="field-label" for="rec-qid">申请编号</label>
         <input id="rec-qid" v-model="recoveryQueryForm.id" placeholder="提交后得到的申请编号" />
         <label class="field-label" for="rec-qtoken">查询凭据</label>
@@ -195,29 +222,38 @@
         <div v-if="recoveryStatusData">
           <p class="info-line"><span class="info-label">状态</span><b>{{ recoveryStateText(recoveryStatusData.state) }}</b></p>
           <p class="meta">申请时间：<span class="nowrap">{{ fmtWeek(recoveryStatusData.applied_at) }}</span><span v-if="recoveryStatusData.reviewed_at">　审核时间：<span class="nowrap">{{ fmtWeek(recoveryStatusData.reviewed_at) }}</span></span></p>
-          <p v-if="recoveryStatusData.state === 'APPROVED' && recoveryStatusData.has_reset_credential" class="saved-creds">管理员已批准，请向管理员索取重置凭据后在下方使用<span v-if="recoveryStatusData.reset_expires_at">（凭据于 <span class="nowrap">{{ fmtWeek(recoveryStatusData.reset_expires_at) }}</span> 前有效）</span>。</p>
+          <div v-if="recoveryStatusData.state === 'APPROVED' && recoveryStatusData.has_reset_credential" class="saved-creds recovery-reset-link">管理员已批准，请向管理员索取重置凭据后使用<span v-if="recoveryStatusData.reset_expires_at">（凭据于 <span class="nowrap">{{ fmtWeek(recoveryStatusData.reset_expires_at) }}</span> 前有效）</span>。<button type="button" class="ghost recovery-inline-action" @click="recoveryStep = 'reset'">使用重置凭据</button></div>
           <p v-else-if="recoveryStatusData.state === 'COMPLETED'" class="hint">密码已重置完成，可直接返回登录。</p>
         </div>
       </div>
-      <div class="card recovery-card">
+        <div v-else-if="recoveryStep === 'reset'" class="card recovery-card">
         <h3>使用重置凭据</h3>
         <p class="meta">向管理员取得重置凭据后，在此设置新密码。</p>
         <label class="field-label" for="rec-credential">重置凭据</label>
         <input id="rec-credential" v-model="resetForm.credential" placeholder="管理员转交的重置凭据" />
         <label class="field-label" for="rec-newpw">新密码</label>
-        <input id="rec-newpw" v-model="resetForm.new_password" type="password" autocomplete="new-password" :placeholder="passwordPolicyText" />
+        <input id="rec-newpw" v-model="resetForm.new_password" type="password" autocomplete="new-password" :placeholder="passwordPolicyText" @input="onResetConfirmInput" />
+        <label class="field-label" for="rec-confirm-newpw">确认新密码</label>
+        <div class="pwd-row">
+          <input id="rec-confirm-newpw" v-model="resetForm.confirm_password" type="password" placeholder="再次输入相同的密码" autocomplete="new-password" aria-describedby="rec-confirm-newpw-slot" :aria-invalid="resetConfirmError ? 'true' : undefined" @input="onResetConfirmInput" />
+        </div>
+        <p id="rec-confirm-newpw-slot" class="field-slot" :class="{'field-error': resetConfirmError}" :role="resetConfirmError ? 'alert' : undefined">{{ resetConfirmError || '请再次输入密码，两次保持一致' }}</p>
         <button class="primary" :disabled="resetBusy" @click="useResetCredential">{{ resetBusy ? '提交中…' : '重置密码' }}</button>
         <p class="hint">凭据一次性有效，成功后需回登录页用新密码登录。</p>
       </div>
-      <button class="ghost" @click="backToLogin">← 返回登录</button>
+      </template>
     </section>
 
-    <section v-if="user && view==='hall'">
+    <section v-if="user && view==='hall'" class="hall-section">
       <p v-if="hallCached" class="hall-cache-notice hint" role="status">离线缓存，可能不是最新；仅供浏览，报名、退出等操作暂不可用。</p>
-      <div class="hall-publish-wrap"><button type="button" class="ghost hall-publish" @click="go('publish')">发布活动</button></div>
+      <div class="hall-publish-wrap">
+        <button ref="hallFiltersBtn" type="button" class="ghost hall-filter-toggle" :aria-expanded="hallFiltersOpen" aria-haspopup="dialog" aria-controls="hall-filters" :aria-label="hallFilterActiveCount ? '筛选，已选 ' + hallFilterActiveCount + ' 项筛选' : '筛选活动'" @click="openHallFilters">
+          筛选<span v-if="hallFilterActiveCount" class="hall-filter-count" aria-hidden="true">{{ hallFilterActiveCount }}</span>
+        </button>
+      </div>
       <div class="card hall-search-mobile">
         <label class="field-label" for="hall-mobile-search">搜索活动</label>
-        <input id="hall-mobile-search" v-model="q" aria-label="搜索活动" placeholder="搜索名称、介绍、条件或地点" />
+        <input id="hall-mobile-search" v-model="q" aria-label="搜索活动" :placeholder="hallSearchPlaceholder" />
       </div>
       <div v-if="!searchNoResult" class="hero hall-hero">
         <canvas ref="heroCanvas" class="hero-canvas" aria-hidden="true"></canvas>
@@ -226,8 +262,13 @@
           <p class="hero-sub">{{ hallSummary }}</p>
         </div>
       </div>
-      <div class="card hall-tools">
-        <input class="hall-search-desktop" v-model="q" aria-label="搜索活动" placeholder="试试搜：羽毛球、自习" />
+      <div v-if="hallFiltersOpen" class="hall-filters-backdrop" aria-hidden="true" @click="closeHallFilters()"></div>
+      <div id="hall-filters" ref="hallFiltersPanel" class="card hall-tools" :class="{ 'hall-filters-open': hallFiltersOpen }" :role="hallFiltersOpen ? 'dialog' : undefined" :aria-modal="hallFiltersOpen ? 'true' : undefined" :aria-label="hallFiltersOpen ? '筛选活动' : undefined" tabindex="-1">
+        <div class="hall-filters-heading">
+          <strong>筛选活动</strong>
+          <button type="button" class="ghost hall-filters-close" aria-label="关闭筛选" @click="closeHallFilters()">×</button>
+        </div>
+        <input class="hall-search-desktop" v-model="q" aria-label="搜索活动" :placeholder="hallSearchPlaceholder" />
         <!-- 2026-11-22：原「时间段」单下拉拆为「日期 × 时段（按开始时刻）」两维，标签可见；两维 AND 组合。 -->
         <label class="hall-filter">
           <span class="hall-filter-label">日期</span>
@@ -253,10 +294,19 @@
         </select>
         <label class="hall-seat-filter"><input v-model="onlyHasSeats" type="checkbox" />还有名额</label>
         <button class="ghost" :disabled="hallLoading" @click="loadHall">刷新活动大厅</button>
+        <div class="hall-filter-actions">
+          <button type="button" class="primary" @click="closeHallFilters()">应用</button>
+          <button type="button" class="ghost" @click="resetHallFilters">重置</button>
+        </div>
       </div>
       <div class="hall-category-chips" role="group" aria-label="活动类别快捷筛选">
         <button type="button" :aria-pressed="category === ''" @click="selectHallCategory('')">全部</button>
         <button v-for="c in activityCategories" :key="c" type="button" :aria-pressed="category === c" @click="selectHallCategory(c)">{{ c }}</button>
+      </div>
+      <p class="meta hall-order-note">可直接报名的活动优先，满员或已截止的随后；同档按开始时间排序，已结束活动默认折叠。</p>
+      <div v-if="firstHallGuideVisible" class="card first-hall-guide" role="status">
+        <span>先挑个感兴趣的活动点进去看看，想参加直接报名就行，不用发布。</span>
+        <button type="button" class="ghost" aria-label="关闭新手引导" @click="dismissFirstHallGuide">知道了</button>
       </div>
       <!-- G07：搜索补拉剩余分页期间给轻量提示，避免被误读成「没有结果」。 -->
       <p v-if="hallSearchBusy" class="hint" role="status">正在搜索全部活动…</p>
@@ -268,13 +318,14 @@
         <p>{{ loadError }}</p>
         <button class="primary" @click="retryHall">重新加载</button>
       </div>
+      <div v-if="membershipNotice" class="card" role="status"><p>{{ membershipNotice.text }}</p><button type="button" class="ghost" :disabled="hallLoading || signupLocked" @click="refreshMembership(membershipNotice.activityId)">重新查询状态</button></div>
       <div v-if="!hallLoading && !loadError && !hallSearchIncomplete && !filteredHall.length" class="card empty-state">
         <p>{{ emptyHint }}</p>
         <button v-if="nightHint" type="button" class="ghost" @click="timeSlot = '晚上 21–24 点'">{{ nightHint }}</button>
         <!-- 任务 9（2026-11-18）：搜索 0 结果时给出按类别浏览的出路。 -->
         <p v-if="q.trim()" class="hint">没有含该词的活动，试试按类别浏览：<button class="link-btn" @click="browseCategory('羽毛球')">羽毛球</button> / <button class="link-btn" @click="browseCategory('桌游')">桌游</button> / <button class="link-btn" @click="browseCategory('学习组')">学习组</button> / <button class="link-btn" @click="browseCategory('其他')">其他</button></p>
         <button v-if="q.trim()" type="button" class="ghost" @click="browseAllStudyGroups">看看全部学习组</button>
-        <div v-if="!q.trim()" class="card-cover"><img src="/img/hero.webp?v=20261128-f5" alt="" /></div>
+        <div v-if="!q.trim()" class="card-cover"><img class="sys-img" :src="darkMode ? '/img/hero-dark.webp?v=20261128-f5' : '/img/hero.webp?v=20261128-f5'" alt="" /></div>
         <div v-if="searchSuggestion" class="search-suggestion">
           <p>没有完全匹配的，看看这个？</p>
           <p class="search-suggestion-title">{{ searchSuggestion.title }}</p>
@@ -282,18 +333,19 @@
         </div>
         <p v-if="q || campus || dateFilter || timeSlot || category">要不要自己发一个？</p>
         <button v-if="q || campus || dateFilter || timeSlot || category" class="primary" @click="goPublishWithQuery">去发活动</button>
-        <p v-if="q" class="hint">求职、实习、竞赛组队等交流类活动请选择类别「学习组」，在标题写明关键词；小众兴趣（如健身房、音乐）请选择类别「其他」，在标题和介绍里写明关键词，方便别人搜到。</p>
+        <p v-if="q" class="hint">求职、实习、竞赛组队等交流类活动请选择类别「学习组」，在标题写明关键词；小众兴趣（如拼饭、二食堂、拍照、外拍）请选择类别「其他」，在标题和介绍里写明关键词，方便别人搜到。</p>
         <button v-if="q" class="ghost" @click="clearSearch">看看最近的活动</button>
       </div>
       <PagedList name="hall-active" stable-order @rendered="drawCapRings" label="大厅活动" :items="hallActiveCards" :page-size="API_PAGE_SIZE" :load-more="loadMoreHall" :has-more="hallHasMore" :busy="hallLoading || hallMoreBusy" :source-page="hallPage" :page-info="listPageInfo.hall" :session="token" :reset-key="[listEpoch.hall, q, category, campus, dateFilter, dateFilter === 'custom' ? datePick : '', timeSlot, onlyHasSeats].join('|')" v-slot="{ pageItems }">
       <div class="hall-grid">
         <div v-for="(a, i) in pageItems" :key="a.id" class="card hall-card" :style="catStyle(a.category, i)" @pointermove="spot">
-          <div class="card-cover hall-cover"><img :src="coverImg(a)" alt="" loading="lazy" /></div>
+          <div class="card-cover hall-cover"><img :src="coverImg(a)" :class="{ 'sys-img': isSystemImage(coverImg(a)) }" alt="" loading="lazy" /></div>
           <div class="card-body">
+            <span v-if="String(a.organizer_id) === String(user.id)" class="hall-owner-marker">我发布的</span>
             <div class="card-head">
               <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="startsTodayUpcoming(a)" class="badge badge-accent">今天就能去</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="statusLabel(a)" class="badge badge-full">{{ statusLabel(a) }}</span></button></h3>
               <span class="cap-ring-wrap" role="img" :aria-label="'已报名 ' + a.formal_count + '/' + a.capacity + ' 人'">
-                <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" aria-hidden="true"></canvas>
+                <canvas class="cap-ring" width="112" height="112" :data-ring-key="'activity:' + a.id" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" aria-hidden="true"></canvas>
                 <span class="cap-ring-number" aria-hidden="true">{{ a.formal_count }}/{{ a.capacity }}</span>
               </span>
             </div>
@@ -307,11 +359,22 @@
               <span v-if="(a.reserved_count ?? 0) > 0" class="badge">预留 {{ a.reserved_count }}</span>
               <span v-if="(a.waiting_count ?? 0) > 0" class="badge">候补 {{ a.waiting_count }} 人</span>
             </p>
-            <p class="meta card-meta"><span class="nowrap">报名截止：{{ deadlineHumanPoint(a) }}</span>　<span class="nowrap">{{ deadlineCountdown(a) }}</span>　<span v-if="deadlineIsToday(a) || deadlineIsTomorrow(a)" class="badge badge-accent">{{ deadlineBadgeText(a) }}</span><span v-if="deadlineGapText(a)" class="nowrap deadline-gap">　{{ deadlineGapText(a) }}</span></p>
-            <p class="meta card-meta">开始：{{ fmtWeek(a.start_time) }}<span v-if="a.end_time">–{{ fmtHM(a.end_time) }}</span>　组织者：{{ a.organizer_name }}</p>
+            <p class="meta card-meta">
+              <span class="nowrap">报名截止：{{ deadlineHumanPoint(a) }}</span>
+              <span class="nowrap">{{ deadlineCountdown(a) }}</span>
+              <span v-if="deadlineIsToday(a) || deadlineIsTomorrow(a)" class="badge badge-accent">{{ deadlineBadgeText(a) }}</span>
+              <span v-if="deadlineGapText(a)" class="deadline-gap">{{ deadlineGapText(a) }}</span>
+            </p>
+            <p class="meta card-meta">
+              <span class="nowrap">开始：{{ fmtWeek(a.start_time) }}<span v-if="a.end_time">–{{ fmtHM(a.end_time) }}</span></span>
+              <span class="card-meta-organizer">组织者：{{ a.organizer_name }}</span>
+            </p>
             <p v-if="a.description" class="card-desc">{{ a.description }}</p>
             <p v-if="a.conditions" class="card-desc-cond">条件：{{ a.conditions }}</p>
-            <button @click="openDetail(a.id)">{{ cardButtonText(a) }}</button>
+            <div class="hall-card-actions">
+              <button type="button" class="primary" :disabled="hallCardSignupState(a).disabled || signupLocked" @click="requestSignup(a)">{{ hallCardSignupState(a).label }}</button>
+              <button type="button" class="ghost" @click="openDetail(a.id)">{{ cardButtonText(a) }}</button>
+            </div>
           </div>
         </div>
       </div>
@@ -319,16 +382,17 @@
       <!-- 任务 4（2026-11-21）：已结束活动用原生 details 折叠；默认收起，不占卡片位置。
            筛选/搜索生效时 hallEndedCards 为空，保持原来的筛选行为。 -->
       <details v-if="hallEndedCards.length" class="hall-ended-fold">
-        <summary>已结束的活动（{{ hallEndedCards.length }} 个）</summary>
+        <summary>已结束的活动（{{ hallEndedCards.length }} 个）：<span class="hall-ended-title-summary" :class="{ 'hall-ended-single-title': hallEndedCards.length === 1 }">{{ endedHallTitleSummary }}</span></summary>
         <PagedList name="hall-ended" stable-order @rendered="drawCapRings" label="已结束活动" :items="hallEndedCards" :page-size="API_PAGE_SIZE" :load-more="loadMoreHall" :has-more="hallHasMore" :busy="hallLoading || hallMoreBusy" :source-page="hallPage" :page-info="listPageInfo.hall" :session="token" :reset-key="listEpoch.hall" v-slot="{ pageItems }">
         <div class="hall-grid">
           <div v-for="(a, i) in pageItems" :key="'ended-' + a.id" class="card hall-card" :style="catStyle(a.category, i)">
-            <div class="card-cover hall-cover"><img :src="coverImg(a)" alt="" loading="lazy" /></div>
+            <div class="card-cover hall-cover"><img :src="coverImg(a)" :class="{ 'sys-img': isSystemImage(coverImg(a)) }" alt="" loading="lazy" /></div>
             <div class="card-body">
+              <span v-if="String(a.organizer_id) === String(user.id)" class="hall-owner-marker">我发布的</span>
               <div class="card-head">
                 <h3 class="card-title"><button type="button" class="card-title-button" @click="openDetail(a.id)">{{ a.title }} <span class="activity-no">#{{ a.id }}</span> <span v-if="isNewToday(a)" class="badge badge-accent">新发布</span> <span v-if="startsTodayUpcoming(a)" class="badge badge-accent">今天就能去</span> <span v-if="isFull(a)" class="badge badge-full">已满员</span> <span v-if="statusLabel(a)" class="badge badge-full">{{ statusLabel(a) }}</span></button></h3>
                 <span class="cap-ring-wrap" role="img" :aria-label="'已报名 ' + a.formal_count + '/' + a.capacity + ' 人'">
-                <canvas class="cap-ring" width="112" height="112" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" aria-hidden="true"></canvas>
+                <canvas class="cap-ring" width="112" height="112" :data-ring-key="'activity:' + a.id" :data-formal="a.formal_count" :data-cap="a.capacity" :data-cat="a.category" aria-hidden="true"></canvas>
                 <span class="cap-ring-number" aria-hidden="true">{{ a.formal_count }}/{{ a.capacity }}</span>
               </span>
               </div>
@@ -342,11 +406,22 @@
                 <span v-if="(a.reserved_count ?? 0) > 0" class="badge">预留 {{ a.reserved_count }}</span>
                 <span v-if="(a.waiting_count ?? 0) > 0" class="badge">候补 {{ a.waiting_count }} 人</span>
               </p>
-              <p class="meta card-meta"><span class="nowrap">报名截止：{{ deadlineHumanPoint(a) }}</span>　<span class="nowrap">{{ deadlineCountdown(a) }}</span>　<span v-if="deadlineIsToday(a) || deadlineIsTomorrow(a)" class="badge badge-accent">{{ deadlineBadgeText(a) }}</span><span v-if="deadlineGapText(a)" class="nowrap deadline-gap">　{{ deadlineGapText(a) }}</span></p>
-              <p class="meta card-meta">开始：{{ fmtWeek(a.start_time) }}<span v-if="a.end_time">–{{ fmtHM(a.end_time) }}</span>　组织者：{{ a.organizer_name }}</p>
+              <p class="meta card-meta">
+                <span class="nowrap">报名截止：{{ deadlineHumanPoint(a) }}</span>
+                <span class="nowrap">{{ deadlineCountdown(a) }}</span>
+                <span v-if="deadlineIsToday(a) || deadlineIsTomorrow(a)" class="badge badge-accent">{{ deadlineBadgeText(a) }}</span>
+                <span v-if="deadlineGapText(a)" class="deadline-gap">{{ deadlineGapText(a) }}</span>
+              </p>
+              <p class="meta card-meta">
+                <span class="nowrap">开始：{{ fmtWeek(a.start_time) }}<span v-if="a.end_time">–{{ fmtHM(a.end_time) }}</span></span>
+                <span class="card-meta-organizer">组织者：{{ a.organizer_name }}</span>
+              </p>
               <p v-if="a.description" class="card-desc">{{ a.description }}</p>
               <p v-if="a.conditions" class="card-desc-cond">条件：{{ a.conditions }}</p>
-              <button @click="openDetail(a.id)">{{ cardButtonText(a) }}</button>
+              <div class="hall-card-actions">
+                <button type="button" class="primary" :disabled="hallCardSignupState(a).disabled || signupLocked" @click="requestSignup(a)">{{ hallCardSignupState(a).label }}</button>
+                <button type="button" class="ghost" @click="openDetail(a.id)">{{ cardButtonText(a) }}</button>
+              </div>
             </div>
           </div>
         </div>
@@ -361,7 +436,7 @@
     <section v-if="user && view==='detail'">
       <button class="ghost" @click="go(detailFrom)">← 返回{{ detailFrom === 'my' ? '我的活动' : '活动大厅' }}</button>
       <div v-if="detail" class="card detail-card">
-        <div class="card-cover detail-cover"><img :src="coverImg(detail)" alt="" /></div>
+        <div class="card-cover detail-cover"><img :src="coverImg(detail, { wide: true })" :class="{ 'sys-img': isSystemImage(coverImg(detail, { wide: true })) }" alt="" /></div>
         <div class="card-head">
           <h3>详情：{{ detail.title }} <span class="activity-no">#{{ detail.activity_id || detail.id }}</span> <span v-if="detail.category" class="badge">{{ detail.category }}</span> <span v-if="statusLabel(detail)" class="badge badge-full">{{ statusLabel(detail) }}</span></h3>
         </div>
@@ -388,25 +463,36 @@
             <div class="signup-summary-item signup-summary-capacity" data-signup-section="capacity">
               <span class="signup-label">名额</span>
               <div class="signup-cap-summary">
-                <span v-if="detail.status !== 'ENDED' && detail.formal !== undefined && detail.formal !== null && detail.capacity" class="cap-ring-wrap cap-ring-wrap-lg" role="img" :aria-label="'还剩 ' + remainingSeats(detail) + ' 个名额'">
+                <span v-if="!['CANCELLED', 'ENDED'].includes(detail.status) && detail.formal !== undefined && detail.formal !== null && detail.capacity" class="cap-ring-wrap cap-ring-wrap-lg" role="img" :aria-label="'还剩 ' + remainingSeats(detail) + ' 个名额'">
                   <canvas class="cap-ring cap-ring-lg" width="144" height="144"
-                    :data-formal="detail.formal" :data-cap="detail.capacity" :data-remaining="remainingSeats(detail)"
+                    :data-ring-key="'detail:' + detail.id"
+                    :data-formal="detail.formal" :data-cap="detail.capacity" :data-remaining="remainingSeats(detail)" :data-cat="detail.category"
                     aria-hidden="true"></canvas>
                   <span class="cap-ring-number" aria-hidden="true">{{ remainingSeats(detail) }}</span>
                 </span>
                 <div class="signup-cap-text">
-                  <p v-if="detail.status === 'ENDED'" class="signup-cap-ended">活动已结束</p>
+                  <p v-if="['CANCELLED', 'ENDED'].includes(detail.status)" class="signup-cap-ended">{{ detail.status === 'CANCELLED' ? '活动已取消' : '活动已结束' }}</p>
                   <p v-else class="signup-cap-num">
                     <span v-if="scarceSeats(detail)" class="badge badge-accent">仅剩 {{ remainingSeats(detail) }} 个名额</span>
                     <span v-else>还剩 {{ remainingSeats(detail) }} 个名额</span>
                   </p>
                   <p class="signup-cap-sub">正式 {{ detail.formal ?? 0 }} / 容量 {{ detail.capacity ?? 0 }} · 候补 {{ detail.waiting ?? 0 }} 人</p>
                 </div>
+                <details class="capacity-term-help">
+                  <summary aria-label="查看名额术语解释" title="查看名额术语解释">?</summary>
+                  <div class="capacity-term-popover">
+                    <p><b>正式成员：</b>已占一个名额，可以参加活动。</p>
+                    <p><b>候补：</b>名额满了，先排队；有人退出时按顺序递补。</p>
+                    <p><b>递补：</b>有人退出空出名额时，按候补顺序邀请下一位参加。</p>
+                    <p><b>预留：</b>已发出递补邀请、等对方确认的名额；对方确认后转为正式，过期（2 分钟内未确认）则顺延给下一位候补。</p>
+                  </div>
+                </details>
               </div>
             </div>
             <div class="signup-summary-item signup-summary-membership" data-signup-section="membership">
               <span class="signup-label">本人报名状态</span>
-              <strong v-if="detail.my_status === 'EXPIRED'" class="signup-summary-value signup-result-value">{{ detail.result_note || '已过期，未获得名额' }}</strong>
+              <strong v-if="detail.my_status === 'EXPIRED'" class="signup-summary-value signup-result-value">{{ expiredStatusText(detail) }}</strong>
+              <strong v-else-if="detail.my_status === 'WITHDRAWN' && !isQueuedWithdrawDetail(detail)" class="signup-summary-value">已退出</strong>
               <strong v-else-if="detailActionState === 'signup'" class="signup-summary-value">尚未报名</strong>
               <strong v-else-if="detailActionState === 'formal'" class="signup-summary-value">✓ 已报名</strong>
               <strong v-else-if="detailActionState === 'waiting'" class="signup-summary-value">候补中</strong>
@@ -421,7 +507,7 @@
               <!-- 态 1/2/3：未报名且可报名（报名 / 加入候补；组织者报名占正式名额） -->
               <template v-if="detailActionState === 'signup'">
                 <div class="signup-actions">
-                  <button class="primary" :disabled="signupPending || signupBusy || resignupBusy" :aria-busy="signupPending || signupBusy || resignupBusy" @click="requestSignup(detail)">{{ joinsQueue(detail) && (signupPending || signupBusy || resignupBusy) ? '加入候补中…' : signupPending ? '等待确认…' : (signupBusy || resignupBusy) ? '报名中…' : (joinsQueue(detail) ? '加入候补' : '报名') }}</button>
+                  <button class="primary" :disabled="signupPending || signupBusy || resignupBusy" :aria-busy="signupPending || signupBusy || resignupBusy" @click="requestSignup(detail)">{{ joinsQueue(detail) && (signupPending || signupBusy || resignupBusy) ? '加入候补中…' : signupPending ? '等待确认…' : (signupBusy || resignupBusy) ? '正在报名…' : (joinsQueue(detail) ? '加入候补' : '报名') }}</button>
                 </div>
                 <p v-if="detail.roster" class="signup-hint">组织者报名将占用一个正式名额。</p>
                 <p v-else-if="joinsQueue(detail)" class="signup-hint">{{ isFull(detail) ? '名额已满' : '已有候补队列，空缺按原队列顺序递补' }}，加入候补后按报名顺序排队；收到递补邀请后请在 2 分钟内确认，超时顺延给下一位。</p>
@@ -468,10 +554,9 @@
                 <p v-else-if="inviteSecondsLeft(detail.invitation_expires_at) === null" class="signup-hint">名额将顺延给下一位候补，如需参加请重新报名。</p>
               </template>
 
-              <!-- 态 9-13：隐藏报名入口，终态句 + 看看其他活动 -->
+              <!-- 态 9-13：终态句保留在本人报名状态处，此处只提供后续操作。 -->
               <template v-else-if="detailActionState === 'terminal'">
                 <div class="signup-terminal">
-                  <p class="signup-terminal-text">{{ signupTerminalText(detail) }}</p>
                   <button class="ghost signup-terminal-link" @click="go(detailFrom)">看看其他活动 →</button>
                 </div>
               </template>
@@ -503,6 +588,7 @@
         <p class="info-line"><span class="info-label">时间</span><b><span class="nowrap">{{ fmtWeek(detail.start_time) }}</span> – <span class="nowrap">{{ fmtWeek(detail.end_time) }}</span></b><span v-if="durationText(detail)">　{{ durationText(detail) }}</span></p>
         <p class="info-line"><span class="info-label">形式</span><b>单次活动</b></p>
         <p class="info-line"><span class="info-label">地点</span><b>{{ detail.location }}</b></p>
+        <p class="hint detail-change-notice">时间如有变动或取消会第一时间通知你。</p>
         <p class="info-line"><span class="info-label">组织者：</span><b>{{ detail.organizer_name }}</b></p>
         <p v-if="detail.evaluation_summary && detail.evaluation_summary.count > 0" class="info-line"><span class="info-label">评价</span><b>★ {{ detail.evaluation_summary.avg_score ?? '—' }} 分 · {{ detail.evaluation_summary.count }} 人评价</b></p>
         <div v-if="user && detail.status === 'ENDED' && detail.my_attendance" class="eval-box">
@@ -583,25 +669,26 @@
           <div v-if="detail.status !== 'CANCELLED'" class="cover-field edit-cover">
             <h4>活动封面</h4>
             <div class="cover-picker">
-              <button type="button" class="cover-option" :class="{ active: editCoverChoice === 'default' }" @click="editCoverChoice = 'default'">
+              <button type="button" class="cover-option" :class="{ active: editCoverChoice === 'default' }" :aria-pressed="editCoverChoice === 'default'" @click="editCoverChoice = 'default'">
                 <span class="cover-option-title">默认</span>
                 <span class="cover-option-desc">系统按活动自动轮换封面</span>
               </button>
-              <button type="button" class="cover-option" :class="{ active: editCoverChoice === 'gallery' }" @click="chooseEditGalleryCover()">
+              <button type="button" class="cover-option" :class="{ active: editCoverChoice === 'gallery' }" :aria-pressed="editCoverChoice === 'gallery'" @click="chooseEditGalleryCover()">
                 <span class="cover-option-title">图库</span>
-                <span class="cover-option-desc">从 3 张通用封面里选</span>
+                <span class="cover-option-desc">从 12 张场景封面里选</span>
               </button>
-              <button type="button" class="cover-option" :class="{ active: editCoverChoice === 'upload' }" @click="editCoverChoice = 'upload'">
+              <button type="button" class="cover-option" :class="{ active: editCoverChoice === 'upload' }" :aria-pressed="editCoverChoice === 'upload'" @click="editCoverChoice = 'upload'">
                 <span class="cover-option-title">上传</span>
                 <span class="cover-option-desc">用自己的图片</span>
               </button>
             </div>
             <div v-if="editCoverChoice === 'gallery'" class="cover-thumbs">
-              <button v-for="n in 3" :key="'edit-cover-g-' + n" type="button" class="cover-thumb"
-                :class="{ active: editCoverGallery === '/img/cover-' + n + '.webp' }"
-                @click="editCoverGallery = '/img/cover-' + n + '.webp'">
-                <img :src="'/img/cover-' + n + '.webp'" alt="" loading="lazy" />
-                <span>图库 {{ n }}</span>
+              <button v-for="cover in COVER_GALLERY" :key="'edit-cover-g-' + cover.n" type="button" class="cover-thumb"
+                :class="{ active: editCoverGallery === '/img/cover-' + cover.n + '.webp' }"
+                :aria-pressed="editCoverGallery === '/img/cover-' + cover.n + '.webp'"
+                @click="editCoverGallery = '/img/cover-' + cover.n + '.webp'">
+                <img class="sys-img" :src="displayCover('/img/cover-' + cover.n + '.webp')" alt="" loading="lazy" />
+                <span>{{ cover.label }}</span>
               </button>
             </div>
             <div v-if="editCoverChoice === 'upload'" class="cover-upload">
@@ -609,7 +696,7 @@
               <span v-if="editCoverUploading" class="field-hint">上传中…</span>
             </div>
             <div class="cover-preview">
-              <img :src="editSelectedCover || '/img/cover-1.webp'" alt="封面预览" />
+              <img :src="displayCover(editSelectedCover || '/img/cover-1.webp')" :class="{ 'sys-img': isSystemImage(editSelectedCover || '/img/cover-1.webp') }" alt="封面预览" />
               <span v-if="editCoverChoice === 'default'" class="field-hint">默认轮换（示例）</span>
             </div>
             <button class="primary" :disabled="editCoverBusy || editCoverUploading" @click="saveEditCover(detail.activity_id || detail.id)">{{ editCoverBusy ? '保存中…' : '保存封面' }}</button>
@@ -626,6 +713,7 @@
           <textarea id="message-draft" v-model="messageDraft" placeholder="如：请问有什么需要注意的吗？" maxlength="200" rows="3"></textarea>
           <button class="ghost" @click="sendMessage(detail.activity_id || detail.id)">发送留言</button>
           <p class="hint">留言仅组织者可见，不公开联系方式。</p>
+          <p class="hint message-reply-reminder">组织者回复后会在通知里提醒你。</p>
         </div>
         <!-- 任务 4（2026-11-18）：留言加载失败不再静默显示为空。 -->
         <p v-if="myMessagesError && !detail.roster" class="field-hint warn-hint">留言加载失败，请稍后重试 <button class="ghost" @click="loadMyMessages(detail.activity_id || detail.id)">重试</button></p>
@@ -702,7 +790,7 @@
       </div>
       <div v-else>
         <div v-if="myTab === 'waiting' && acceptSuccess" class="card"><h3 class="card-title">✓ 已接受递补，成为正式成员</h3><p class="meta">活动「{{ acceptSuccess.title }}」已在「已报名」中。</p><button class="ghost" @click="goSignedFromAccept()">查看我报名的活动</button></div>
-        <div v-if="myTab === 'waiting' && notifInviteMissing" class="card" role="status"><h3 class="card-title">{{ notifInviteMissing.error ? '暂时无法查询这条通知的目标' : '这条邀请已处理或已失效' }}</h3><p class="meta">{{ notifInviteMissing.error ? '读取失败不代表邀请失效，请重新查询或查看原活动。' : '当前没有对应的有效邀请；旧通知不会替你接受或拒绝新的邀请。' }}</p><button v-if="notifInviteMissing.error" class="ghost" @click="viewWaitingFromNotif(notifInviteMissing.notification)">重新查询通知目标</button><button class="ghost" @click="openDetail(notifInviteMissing.activityId)">查看原活动详情</button></div>
+        <div v-if="myTab === 'waiting' && notifInviteMissing" class="card" role="status"><h3 class="card-title">{{ notifInviteMissing.notification?.type === '候补' ? (notifInviteMissing.error ? '暂时无法查询这条候补记录' : '暂未找到这条候补记录') : (notifInviteMissing.error ? '暂时无法查询这条通知的目标' : '这条邀请已处理或已失效') }}</h3><p class="meta">{{ notifInviteMissing.notification?.type === '候补' ? ((notifInviteMissing.notification.read_at ? '' : '通知仍保留未读。') + '你可以重新查询，或查看原活动确认当前报名状态。') : (notifInviteMissing.error ? '读取失败不代表邀请失效，请重新查询或查看原活动。' : '当前没有对应的有效邀请；旧通知不会替你接受或拒绝新的邀请。') }}</p><button v-if="notifInviteMissing.error" class="ghost" @click="viewWaitingFromNotif(notifInviteMissing.notification)">重新查询通知目标</button><button class="ghost" @click="openDetail(notifInviteMissing.activityId)">查看原活动详情</button></div>
         <div v-if="myError" class="card load-error"><p>我的活动加载失败，请稍后重试</p><button class="primary" :disabled="myMoreBusy" @click="loadMy(myRetryAppend)">重试</button></div>
         <PagedList :key="myTab" ref="myListPager" :stable-order="myTab === 'waiting'" :name="'my-' + myTab" label="我的活动" :items="myTab === 'waiting' ? myWaitingGroups.flatMap(group => group.items) : myFiltered" :page-size="50" :load-more="loadMoreMy" :has-more="myHasMore" :busy="myMoreBusy" :source-page="myPage" :page-info="listPageInfo.my" :session="token" :reset-key="listEpoch.my" v-slot="{ pageItems }">
         <template v-if="myTab === 'waiting'"><template v-for="grp in myWaitingGroups" :key="grp.key"><h3 v-if="grp.items.some(p => pageItems.includes(p))" class="subhead">{{ grp.title }}</h3><div v-for="p in grp.items.filter(p => pageItems.includes(p))" :key="p.id" :data-part-id="p.id" tabindex="-1" :class="{ 'notif-target-card': highlightPartId === p.id }" class="card">
@@ -730,10 +818,27 @@
           <button v-if="showResignup(p)" class="primary" :disabled="resignupBusy" :aria-busy="resignupBusy" @click="resignup(p.activity_id)">{{ resignupBusy ? '正在报名…' : '重新报名' }}</button>
           <button v-if="p.invitation_id && p.status==='INVITED' && !queueClosed(p) && inviteSecondsLeft(p.invitation_expires_at) !== null" class="primary" :disabled="invitationLocked(p.invitation_id)" @click="accept(p.invitation_id, { activityId: p.activity_id, title: p.title })">接受递补</button>
           <button v-if="p.invitation_id && p.status==='INVITED' && !queueClosed(p) && inviteSecondsLeft(p.invitation_expires_at) !== null" class="warn" :disabled="invitationLocked(p.invitation_id)" @click="reject(p.invitation_id)">拒绝递补</button>
+          <details v-if="myTab === 'history'" :key="'my-history-' + p.id" class="participation-history my-card-history term-help" :open="myHistoryFor(p).open" @toggle="toggleMyHistory(p, $event)">
+            <summary>参与轨迹 <span class="hint">仅自己可见</span></summary>
+            <p class="hint">以下为历次参与事件，当前状态以卡片上方为准。</p>
+            <p v-if="myHistoryFor(p).loading" role="status">正在读取参与记录…</p>
+            <div v-else-if="myHistoryFor(p).error" role="alert"><p>{{ myHistoryFor(p).error }}</p><button type="button" class="ghost" @click="loadMyHistory(p)">重试读取记录</button></div>
+            <PagedList v-else-if="myHistoryFor(p).items.length" :name="'my-part-history-' + p.id" label="本人参与事件" :items="myHistoryFor(p).items" :reset-key="p.id" :session="token" v-slot="{ pageItems: events, startIndex }">
+              <ol :start="startIndex + 1">
+                <li v-for="event in events" :key="event.id">
+                  <p><strong>{{ partEventTitle(event) }}</strong> · {{ fmtWeek(event.created_at) }}</p>
+                  <p v-if="partEventTransition(event)" class="meta">{{ partEventTransition(event) }}</p>
+                  <p v-if="partEventDetail(event)" class="hint">{{ partEventDetail(event) }}</p>
+                </li>
+              </ol>
+            </PagedList>
+            <p v-else-if="myHistoryFor(p).loaded">暂无参与事件记录。</p>
+          </details>
         </div>
         </PagedList>
         <p v-if="myMoreBusy && !myFiltered.length" class="meta" role="status">正在读取我的活动…</p>
         <p v-if="!myFiltered.length && !myError && !myMoreBusy" class="meta">{{ myEmptyText }}</p>
+        <p v-if="myTab === 'history' && !myFiltered.length && !myError && !myMoreBusy" class="hint my-history-explanation">活动结束、取消或你退出后，参与记录会出现在这里；放弃候补和邀请过期也会保留记录。</p>
         <div v-if="!myFiltered.length && !myError && !myMoreBusy"><button class="ghost" @click="go('hall')">去大厅</button></div>
       </div>
       <details class="my-gov-details">
@@ -800,7 +905,7 @@
           <div class="profile-field">
             <label class="field-label" for="profile-nickname">昵称（必填）</label>
             <!-- 原生 maxlength 按 UTF-16 单元截断；由 validateProfile 按接口的 Unicode 码点口径校验，保留 IME 输入。 -->
-            <input id="profile-nickname" v-model="profileForm.nickname" :disabled="profileLoading || profileBusy || !profileLoaded" autocomplete="nickname" :aria-invalid="profileErrors.nickname ? 'true' : undefined" aria-describedby="profile-nickname-slot" @input="profileErrors.nickname = ''" />
+            <input id="profile-nickname" name="nickname" v-model="profileForm.nickname" :disabled="profileLoading || profileBusy || !profileLoaded" autocomplete="nickname" placeholder="站内显示的名字" :aria-invalid="profileErrors.nickname ? 'true' : undefined" aria-describedby="profile-nickname-slot" @input="profileErrors.nickname = ''" />
             <p id="profile-nickname-slot" class="field-slot" :class="{'field-error': profileErrors.nickname}" :role="profileErrors.nickname ? 'alert' : undefined">{{ profileErrors.nickname || '1–30 字（按 Unicode 码点计）。' }}</p>
           </div>
         </fieldset>
@@ -820,12 +925,17 @@
       </form>
     </section>
 
-    <section v-if="user && view==='password'" class="card">
+    <section v-if="user && view==='password'" class="card password-page">
       <h4>修改密码</h4>
       <label class="field-label" for="pw-old">原密码</label>
       <input id="pw-old" v-model="pwForm.oldPw" type="password" autocomplete="current-password" />
       <label class="field-label" for="pw-new">新密码</label>
-      <input id="pw-new" v-model="pwForm.newPw" type="password" autocomplete="new-password" />
+      <input id="pw-new" v-model="pwForm.newPw" type="password" autocomplete="new-password" @input="onPwConfirmInput" />
+      <label class="field-label" for="pw-confirm-new">确认新密码</label>
+      <div class="pwd-row">
+        <input id="pw-confirm-new" v-model="pwForm.confirmPw" type="password" placeholder="再次输入相同的密码" autocomplete="new-password" aria-describedby="pw-confirm-new-slot" :aria-invalid="pwConfirmError ? 'true' : undefined" @input="onPwConfirmInput" />
+      </div>
+      <p id="pw-confirm-new-slot" class="field-slot" :class="{'field-error': pwConfirmError}" :role="pwConfirmError ? 'alert' : undefined">{{ pwConfirmError || '请再次输入密码，两次保持一致' }}</p>
       <button class="primary" :disabled="pwBusy" @click="changePassword">{{ pwBusy ? '提交中…' : '修改密码' }}</button>
       <p class="hint">新密码须 {{ passwordPolicyText }}；修改后需要重新登录。</p>
     </section>
@@ -866,13 +976,25 @@
     </section>
 
     <section v-if="user && view==='notif'">
-      <button class="ghost" :disabled="notifMoreBusy" @click="loadNotif">刷新通知</button>
-      <p v-if="notifs.length && groupedNotifs.length > 1" class="meta">共 {{ notifTotal }} 条通知，已折叠为 {{ groupedNotifs.length }} 组</p>
+      <button class="ghost" :disabled="notifMoreBusy" @click="loadNotif()">刷新通知</button>
+      <p v-if="notifs.length" class="meta notif-page-summary">{{ notifPageSummary }}</p>
       <div class="notif-filter">
         <div class="notif-filter-left">
           <div class="notif-tabs" role="tablist" aria-label="通知筛选">
             <button role="tab" :aria-selected="notifFilter==='all'" :class="{active: notifFilter==='all'}" @click="notifFilter='all'">全部（{{ notifTotal }}）</button>
             <button role="tab" :aria-selected="notifFilter==='unread'" :class="{active: notifFilter==='unread'}" @click="notifFilter='unread'">未读（{{ unread }}）</button>
+          </div>
+          <div ref="notifTypeMenuRoot" class="notif-type-filter" @focusout="onNotifTypeFocusOut">
+            <button ref="notifTypeBtn" type="button" class="notif-type-toggle" :class="{ active: notifType !== '' }" aria-label="筛选" :title="'筛选通知：' + notifTypeLabel" aria-describedby="notif-type-description" :aria-expanded="notifTypeMenuOpen" aria-controls="notif-type-options" @click="toggleNotifTypeMenu">
+              <Funnel :size="20" aria-hidden="true" />
+              <span v-if="notifType !== ''" class="notif-type-dot" aria-hidden="true"></span>
+            </button>
+            <span id="notif-type-description" class="sr-only">当前通知类型：{{ notifTypeLabel }}</span>
+            <div v-show="notifTypeMenuOpen" id="notif-type-options" class="user-menu-pop notif-type-pop" :style="notifTypeMenuPlacement" role="group" aria-label="按通知类型筛选">
+              <button v-for="g in NOTIF_TYPE_GROUPS" :key="g.key" type="button" :aria-pressed="notifType===g.key" @click="setNotifType(g.key); closeNotifTypeMenu()">
+                <span>{{ g.label }}</span><Check v-if="notifType===g.key" :size="18" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
         <button v-if="notifs.length" class="ghost notif-readall" @click="readAll">全部标为已读</button>
@@ -880,10 +1002,10 @@
       <!-- 任务 4（2026-11-18）：通知加载失败就地提示，不弹全局红字、也不显示空态。 -->
       <div v-if="notifError" class="card load-error">
         <p>通知加载失败，请稍后重试</p>
-        <button class="primary" @click="loadNotif">重试</button>
+        <button class="primary" @click="loadNotif(notifFailedPage || notifPage || 1)">重试</button>
       </div>
-      <PagedList name="notifications" label="通知组" :items="visibleGroups" :page-size="API_PAGE_SIZE" :load-more="loadMoreNotif" :has-more="notifHasMore" :busy="notifMoreBusy" :source-page="notifPage" :page-info="listPageInfo.notifications" :session="token" :reset-key="listEpoch.notif + '|' + notifFilter" v-slot="{ pageItems }">
-      <div v-for="g in pageItems" :key="g.key" class="card notif-row notif-card" :class="{'notif-unread': groupHasUnread(g)}" @click="readOne(g.latest)">
+      <div ref="notifListRoot" class="paged-list" data-list="notifications">
+      <div v-for="g in visibleGroups" :key="g.key" class="card notif-row notif-card" :class="{'notif-unread': groupHasUnread(g)}" @click="readOne(g.latest)">
         <div class="notif-badge-row">
           <span class="badge badge-type" :class="{'badge-type-accent': g.latest.type === '邀请'}">{{ notifTypeText(notifGroupType(g.latest)) }}</span>
           <span v-if="g.count > 1" class="notif-group-count">· 共 {{ g.count }} 条</span>
@@ -904,7 +1026,7 @@
           <button v-for="(n, i) in foldedItems" :key="'fold-' + n.id" type="button" class="notif-fold-item" :aria-label="(n.read_at ? '通知：' : '标为已读：') + n.content" @click.stop="readOne(n)">
             <span v-if="!n.read_at" class="notif-dot" aria-hidden="true"></span>
             <span class="notif-fold-text">{{ notifTypeText(notifGroupType(n)) }}　第 {{ startIndex + i + 1 }} 条　{{ n.content }}<span v-if="notifHasRank(n)" class="meta">（发通知时的名次）</span></span>
-            <span class="notif-fold-time nowrap">{{ fmtWeek(n.created_at) }}</span>
+            <span class="notif-fold-time nowrap">{{ fmtWeekSeconds(n.created_at) }}</span>
           </button>
           </PagedList>
         </div>
@@ -918,36 +1040,52 @@
         </div>
         <p v-else class="meta notif-time-only">{{ fmtWeek(g.latest.created_at) }}</p>
       </div>
-      </PagedList>
-      <p v-if="notifFilter==='all' && !groupedNotifs.length && !notifError" class="meta">暂无通知。</p>
-      <div v-if="notifFilter==='unread' && !visibleGroups.length && !notifError && !notifHasMore" class="notif-empty">
+      <PaginationControls v-if="notifPageCount > 1 || notifMoreBusy || notifError" label="通知" plain-language :page="notifPage || 1" :pages="notifPageCount" :busy="notifMoreBusy" @page="loadNotif" />
+      </div>
+      <p v-if="notifFilter==='all' && !groupedNotifs.length && !notifError && !notifType" class="meta">暂无通知。</p>
+      <div v-if="notifFilter==='unread' && !visibleGroups.length && !notifError && !notifHasMore && !notifType" class="notif-empty">
         <p class="meta">没有未读通知</p>
         <button class="ghost" @click="notifFilter='all'">查看全部</button>
+      </div>
+      <div v-if="notifType && !visibleGroups.length && !notifError && !notifHasMore" class="notif-empty">
+        <p>该类型暂无通知。</p>
+        <button class="ghost" @click="setNotifType('')">清除类型筛选</button>
       </div>
     </section>
 
     <section v-if="user && user.is_admin && view==='admin'" class="admin-page">
       <h2 class="subhead">治理工作台</h2>
-      <SectionNav :items="adminSections" />
+      <SectionNav :items="adminSections" :on-jump="jumpToAdminSection" />
       <p class="meta">待办总览与各队列；所有处理都会记入治理审计，进入本页或每次操作后自动刷新。</p>
       <p v-if="adminLoading" class="meta">加载中…</p>
       <div class="admin-grid">
         <div id="admin-overview" class="card admin-section-anchor" tabindex="-1">
-          <h3>总览</h3>
-          <div v-if="adminData.overview" class="overview-grid">
-            <p><b>{{ adminData.overview.complaints_pending ?? 0 }}</b><span class="meta">待处理举报</span></p>
-            <p><b>{{ adminData.overview.appeals_pending ?? 0 }}</b><span class="meta">待复核申诉</span></p>
-            <p><b>{{ adminData.overview.recovery_pending ?? 0 }}</b><span class="meta">待审核恢复申请</span></p>
-            <p><b>{{ adminData.overview.credit_reviews_pending ?? 0 }}</b><span class="meta">待处理信用审查</span></p>
-            <p><b>{{ adminData.overview.bans_active ?? 0 }}</b><span class="meta">生效封禁</span></p>
-            <p><b>{{ adminData.overview.bans_expired_pending ?? 0 }}</b><span class="meta">到期未解封</span></p>
-            <p v-if="(adminData.overview.overdue_total ?? 0) > 0"><b>{{ adminData.overview.overdue_total }}</b><span class="badge badge-full">已逾期未处理</span></p>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" aria-expanded="true" aria-disabled="true" aria-controls="admin-overview-content" @click="toggleAdminSection('admin-overview')">
+              <span class="admin-fold-title">总览</span><span class="meta">始终展开</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-overview-content" v-show="!adminCollapsed.get('admin-overview')" class="admin-fold-content">
+            <p v-if="(adminData.overview?.overdue_total ?? 0) > 0"><span class="badge badge-full">已逾期未处理 {{ adminData.overview.overdue_total }} 项</span></p>
+            <div class="overview-grid">
+              <button v-for="section in adminSections.slice(1)" :key="section.id" type="button" class="card admin-nav-card" @click="jumpToAdminSection(section.id)">
+                <span class="admin-nav-title">{{ section.label }}</span>
+                <span class="badge" :class="{ 'admin-count-zero': adminSectionSummary[section.id].count === 0 }">{{ adminSectionSummary[section.id].count }}</span>
+                <span v-if="adminSectionSummary[section.id].overdue > 0" class="badge badge-full">已逾期 {{ adminSectionSummary[section.id].overdue }} 项</span>
+                <span v-if="section.id === 'admin-bans-section' && (adminData.overview?.bans_expired_pending ?? 0) > 0" class="meta admin-nav-note">到期未解封 {{ adminData.overview.bans_expired_pending }} 项</span>
+              </button>
+            </div>
+            <p v-if="!adminData.overview" class="meta">暂无总览数据。</p>
           </div>
-          <p v-else class="meta">暂无总览数据。</p>
         </div>
 
         <div id="admin-complaints" class="card admin-section-anchor" tabindex="-1">
-          <h3>举报队列</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-complaints')" aria-controls="admin-complaints-content" @click="toggleAdminSection('admin-complaints')">
+              <span class="admin-fold-title">举报队列</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-complaints'].count === 0 }">{{ adminSectionSummary['admin-complaints'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-complaints-content" v-show="!adminCollapsed.get('admin-complaints')" class="admin-fold-content">
           <p v-if="!adminData.complaints.length" class="meta">暂无待处理举报。</p>
           <PagedList name="admin-complaints" label="举报队列" :items="adminData.complaints" :page-size="50" :page-info="listPageInfo['admin-complaints']" :request="api" path="/admin/complaints?state=PENDING" :session="token" :map-items="rows => rows.map(c => ({ ...c, _outcome: 'RESOLVED', _result: '' }))" v-slot="{ pageItems }">
           <div v-for="c in pageItems" :key="'ac-' + c.id" class="gov-row">
@@ -971,10 +1109,16 @@
             <button class="primary" :disabled="adminBusyKey === 'complaint-' + c.id" @click="handleComplaint(c)">处理</button>
           </div>
           </PagedList>
+          </div>
         </div>
 
         <div id="admin-appeals" class="card admin-section-anchor" tabindex="-1">
-          <h3>申诉队列</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-appeals')" aria-controls="admin-appeals-content" @click="toggleAdminSection('admin-appeals')">
+              <span class="admin-fold-title">申诉队列</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-appeals'].count === 0 }">{{ adminSectionSummary['admin-appeals'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-appeals-content" v-show="!adminCollapsed.get('admin-appeals')" class="admin-fold-content">
           <p v-if="!adminData.appeals.length" class="meta">暂无待复核申诉。</p>
           <PagedList name="admin-appeals" label="申诉队列" :items="adminData.appeals" :page-size="50" :page-info="listPageInfo['admin-appeals']" :request="api" path="/admin/appeals?state=PENDING" :session="token" :map-items="rows => rows.map(a => ({ ...a, _outcome: 'UPHOLD', _new_result: 'PRESENT', _result: '' }))" v-slot="{ pageItems }">
           <div v-for="a in pageItems" :key="'aap-' + a.id" class="gov-row">
@@ -999,10 +1143,16 @@
             <button class="primary" :disabled="adminBusyKey === 'appeal-' + a.id" @click="reviewAppeal(a)">复核</button>
           </div>
           </PagedList>
+          </div>
         </div>
 
         <div id="admin-recovery" class="card admin-section-anchor" tabindex="-1">
-          <h3>恢复申请队列</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-recovery')" aria-controls="admin-recovery-content" @click="toggleAdminSection('admin-recovery')">
+              <span class="admin-fold-title">恢复申请队列</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-recovery'].count === 0 }">{{ adminSectionSummary['admin-recovery'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-recovery-content" v-show="!adminCollapsed.get('admin-recovery')" class="admin-fold-content">
           <div v-if="adminResetCred" class="cred-box">
             <p><b>重置凭据（仅显示一次）</b></p>
             <p>对应申请 #{{ adminResetCred.reqId }}<span v-if="adminResetCred.account">（账号 {{ adminResetCred.account }}）</span></p>
@@ -1032,10 +1182,16 @@
             <button class="warn" :disabled="adminBusyKey === 'recovery-' + r.id" @click="reviewRecovery(r, 'REJECT')">驳回</button>
           </div>
           </PagedList>
+          </div>
         </div>
 
         <div id="admin-credit-reviews" class="card admin-section-anchor" tabindex="-1">
-          <h3>信用审查队列</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-credit-reviews')" aria-controls="admin-credit-reviews-content" @click="toggleAdminSection('admin-credit-reviews')">
+              <span class="admin-fold-title">信用审查队列</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-credit-reviews'].count === 0 }">{{ adminSectionSummary['admin-credit-reviews'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-credit-reviews-content" v-show="!adminCollapsed.get('admin-credit-reviews')" class="admin-fold-content">
           <p v-if="!adminData.creditReviews.length" class="meta">暂无待处理信用审查。</p>
           <PagedList name="admin-credit-reviews" label="信用审查队列" :items="adminData.creditReviews" :page-size="50" :page-info="listPageInfo['admin-credit-reviews']" :request="api" path="/admin/credit-reviews?state=PENDING" :session="token" v-slot="{ pageItems }">
           <div v-for="cr in pageItems" :key="'cr-' + cr.id" class="gov-row">
@@ -1055,10 +1211,16 @@
             <button class="warn" :disabled="adminBusyKey === 'credit-' + cr.id" @click="handleCreditReview(cr, 'DISMISSED')">忽略</button>
           </div>
           </PagedList>
+          </div>
         </div>
 
         <div id="admin-bans-section" class="card admin-section-anchor" tabindex="-1">
-          <h3>封禁管理</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-bans-section')" aria-controls="admin-bans-content" @click="toggleAdminSection('admin-bans-section')">
+              <span class="admin-fold-title">封禁管理</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-bans-section'].count === 0 }">{{ adminSectionSummary['admin-bans-section'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-bans-content" v-show="!adminCollapsed.get('admin-bans-section')" class="admin-fold-content">
           <div class="dt-row">
             <input v-model="adminUserQuery" placeholder="按账号或昵称搜索用户" @keyup.enter="loadAdminUsers" />
             <button class="ghost" @click="loadAdminUsers">搜索</button>
@@ -1066,8 +1228,11 @@
           <p v-if="!adminData.users.length" class="meta">没有匹配的用户。</p>
           <PagedList name="admin-users" label="用户名单" :items="adminData.users" :page-size="50" :page-info="listPageInfo['admin-users']" :request="api" :path="adminUsersPath" :session="token" v-slot="{ pageItems }">
           <div v-for="u in pageItems" :key="'au-' + u.id" class="gov-row">
-            <p><b>{{ u.account }}</b>（{{ u.nickname }}） <span class="badge">信用 {{ u.credit_score ?? '—' }}</span><span v-if="u.is_admin" class="badge">管理员</span><span v-if="u.banned" class="badge badge-full">已封禁</span> <span class="meta">#{{ u.id }}</span></p>
-            <button v-if="!u.banned" class="warn" @click="openBanImpact(u)">{{ adminBanTarget === u.id ? '收起封禁表单' : '封禁' }}</button>
+            <div class="admin-user-row">
+              <span class="admin-user-name"><b>{{ u.account }}</b>（{{ u.nickname }}）</span>
+              <span class="admin-user-meta"><span class="admin-user-badges"><span class="badge">信用 {{ u.credit_score ?? '—' }}</span><span v-if="u.is_admin" class="badge">管理员</span><span v-if="u.banned" class="badge badge-full">已封禁</span></span><span class="meta admin-user-id">#{{ u.id }}</span></span>
+              <button v-if="!u.banned" class="warn admin-user-action" @click="openBanImpact(u)">{{ adminBanTarget === u.id ? '收起封禁表单' : '封禁' }}</button>
+            </div>
             <div v-if="adminBanTarget === u.id" class="ban-impact">
               <p v-if="adminBanImpactBusy" class="meta">正在加载影响范围…</p>
               <template v-else-if="adminBanImpact">
@@ -1093,7 +1258,10 @@
           <p v-if="!adminData.bans.length" class="meta">暂无封禁记录。</p>
           <PagedList name="admin-bans" label="封禁记录" :items="adminData.bans" :page-size="50" :page-info="listPageInfo['admin-bans']" :request="api" path="/admin/bans" :session="token" :map-items="rows => rows.map(b => ({ ...b, _reason: '' }))" v-slot="{ pageItems }">
           <div v-for="b in pageItems" :key="'ab-' + b.user_id + '-' + b.banned_at" class="gov-row">
-            <p><b>{{ b.account }}</b>（{{ b.nickname }}） <span v-if="b.expired" class="badge">已过期</span><span v-if="b.lifted_at" class="badge">已解封</span><span v-else class="badge badge-full">生效中</span></p>
+            <div class="admin-user-row">
+              <span class="admin-user-name"><b>{{ b.account }}</b>（{{ b.nickname }}）</span>
+              <span class="admin-user-badges"><span v-if="b.expired" class="badge">已过期</span><span v-if="b.lifted_at" class="badge">已解封</span><span v-else class="badge badge-full">生效中</span></span>
+            </div>
             <p class="meta">原因：{{ b.reason }}　起：<span class="nowrap">{{ fmtWeek(b.banned_at) }}</span>　止：<span class="nowrap">{{ fmtWeek(b.expires_at) }}</span></p>
             <p v-if="b.review_deadline_at" class="meta">复核截止：<span class="nowrap">{{ fmtWeek(b.review_deadline_at) }}</span><span v-if="b.overdue" class="badge badge-full">已逾期</span></p>
             <template v-if="!b.lifted_at">
@@ -1105,10 +1273,16 @@
             <p v-else class="meta">已于 <span class="nowrap">{{ fmtWeek(b.lifted_at) }}</span> 解封</p>
           </div>
           </PagedList>
+          </div>
         </div>
 
         <div id="admin-activities-section" class="card admin-section-anchor" tabindex="-1">
-          <h3>活动治理</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-activities-section')" aria-controls="admin-activities-content" @click="toggleAdminSection('admin-activities-section')">
+              <span class="admin-fold-title">活动治理</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-activities-section'].count === 0 }">{{ adminSectionSummary['admin-activities-section'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-activities-content" v-show="!adminCollapsed.get('admin-activities-section')" class="admin-fold-content">
           <p v-if="!adminData.activities.length" class="meta">暂无活动。</p>
           <PagedList name="admin-activities" label="活动治理" :items="adminData.activities" :page-size="50" :page-info="listPageInfo['admin-activities']" :request="api" path="/admin/activities" :session="token" :map-items="rows => rows.map(a => ({ ...a, _reason: '' }))" v-slot="{ pageItems }">
           <div v-for="a in pageItems" :key="'ag-' + a.id" class="gov-row">
@@ -1152,25 +1326,40 @@
             </div>
           </div>
           </PagedList>
+          </div>
         </div>
 
         <div id="admin-admins-section" class="card admin-section-anchor" tabindex="-1">
-          <h3>管理员</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-admins-section')" aria-controls="admin-admins-content" @click="toggleAdminSection('admin-admins-section')">
+              <span class="admin-fold-title">管理员</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-admins-section'].count === 0 }">{{ adminSectionSummary['admin-admins-section'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-admins-content" v-show="!adminCollapsed.get('admin-admins-section')" class="admin-fold-content">
           <p v-if="!adminData.admins.length" class="meta">暂无管理员记录。</p>
           <PagedList name="admin-admins" label="管理员名单" :items="adminData.admins" v-slot="{ pageItems }">
           <div v-for="ad in pageItems" :key="'adm-' + ad.user_id" class="gov-row">
-            <p><b>{{ ad.account }}</b>（{{ ad.nickname }}） <span class="badge">{{ ad.enabled ? '启用' : '已停用' }}</span> <span class="meta">#{{ ad.user_id }}</span></p>
-            <button v-if="ad.enabled" class="warn" @click="revokeAdmin(ad)">撤销</button>
+            <div class="admin-user-row">
+              <span class="admin-user-name"><b>{{ ad.account }}</b>（{{ ad.nickname }}）</span>
+              <span class="admin-user-meta"><span class="admin-user-badges"><span class="badge">{{ ad.enabled ? '启用' : '已停用' }}</span></span><span class="meta admin-user-id">#{{ ad.user_id }}</span></span>
+              <button v-if="ad.enabled" class="warn admin-user-action" @click="revokeAdmin(ad)">撤销</button>
+            </div>
           </div>
           </PagedList>
           <h4>任命管理员</h4>
           <input v-model="adminAppointForm.user_id" placeholder="用户 ID" />
           <input v-model="adminAppointForm.note" maxlength="500" placeholder="备注（可选）" />
           <button class="ghost" @click="appointAdmin">任命</button>
+          </div>
         </div>
 
         <div id="admin-actions" class="card admin-section-anchor" tabindex="-1">
-          <h3>治理审计</h3>
+          <h3 class="admin-section-heading">
+            <button type="button" class="admin-fold-toggle" :aria-expanded="!adminCollapsed.get('admin-actions')" aria-controls="admin-actions-content" @click="toggleAdminSection('admin-actions')">
+              <span class="admin-fold-title">治理审计</span><span class="badge" :class="{ 'admin-count-zero': adminSectionSummary['admin-actions'].count === 0 }">{{ adminSectionSummary['admin-actions'].count }}</span><ChevronDown class="admin-fold-chevron" :size="20" aria-hidden="true" />
+            </button>
+          </h3>
+          <div id="admin-actions-content" v-show="!adminCollapsed.get('admin-actions')" class="admin-fold-content">
           <p v-if="!adminData.actions.length" class="meta">暂无审计记录。</p>
           <PagedList name="admin-actions" label="治理审计" :items="adminData.actions" :page-size="50" :page-info="listPageInfo['admin-actions']" :request="api" path="/admin/actions" :session="token" v-slot="{ pageItems }">
           <div v-for="ac in pageItems" :key="'act-' + ac.id" class="gov-row">
@@ -1178,12 +1367,14 @@
             <p class="meta">对象：{{ ac.target_type || '—' }} #{{ ac.target_id ?? '—' }}<span v-if="ac.reason">　理由：{{ ac.reason }}</span></p>
           </div>
           </PagedList>
+          </div>
         </div>
       </div>
     </section>
 
     <section v-if="user && view==='publish'" class="card publish-form">
       <h3>发布活动</h3>
+      <p class="hint publish-participation-hint">只想参加活动？直接去大厅报名就行，不用发布。</p>
       <fieldset class="publish-group">
         <legend>基本信息</legend>
       <label>标题（必填） <input id="publish-title" v-model="form.title" :aria-invalid="!!publishErrors.title" :aria-describedby="publishErrors.title ? 'publish-title-error' : undefined" placeholder="如：羽毛球友谊赛" @input="publishErrors.title = ''" /><span id="publish-title-error" v-if="publishErrors.title" class="field-hint warn-hint" role="alert">{{ publishErrors.title }}</span><span class="field-hint">必填，最多 50 字</span><span v-if="titleWeekdayHint" class="field-hint warn-hint">{{ titleWeekdayHint }}</span></label>
@@ -1191,25 +1382,26 @@
       <div class="cover-field">
         <span class="field-label">活动封面</span>
         <div class="cover-picker">
-          <button type="button" class="cover-option" :class="{ active: coverChoice === 'default' }" @click="coverChoice = 'default'">
+          <button type="button" class="cover-option" :class="{ active: coverChoice === 'default' }" :aria-pressed="coverChoice === 'default'" @click="coverChoice = 'default'">
             <span class="cover-option-title">默认</span>
             <span class="cover-option-desc">系统按活动自动轮换封面</span>
           </button>
-          <button type="button" class="cover-option" :class="{ active: coverChoice === 'gallery' }" @click="chooseGalleryCover()">
+          <button type="button" class="cover-option" :class="{ active: coverChoice === 'gallery' }" :aria-pressed="coverChoice === 'gallery'" @click="chooseGalleryCover()">
             <span class="cover-option-title">图库</span>
-            <span class="cover-option-desc">从 3 张通用封面里选</span>
+            <span class="cover-option-desc">从 12 张场景封面里选</span>
           </button>
-          <button type="button" class="cover-option" :class="{ active: coverChoice === 'upload' }" @click="coverChoice = 'upload'">
+          <button type="button" class="cover-option" :class="{ active: coverChoice === 'upload' }" :aria-pressed="coverChoice === 'upload'" @click="coverChoice = 'upload'">
             <span class="cover-option-title">上传</span>
             <span class="cover-option-desc">用自己的图片</span>
           </button>
         </div>
         <div v-if="coverChoice === 'gallery'" class="cover-thumbs">
-          <button v-for="n in 3" :key="'cover-g-' + n" type="button" class="cover-thumb"
-            :class="{ active: coverGallery === '/img/cover-' + n + '.webp' }"
-            @click="coverGallery = '/img/cover-' + n + '.webp'">
-            <img :src="'/img/cover-' + n + '.webp'" alt="" loading="lazy" />
-            <span>图库 {{ n }}</span>
+          <button v-for="cover in COVER_GALLERY" :key="'cover-g-' + cover.n" type="button" class="cover-thumb"
+            :class="{ active: coverGallery === '/img/cover-' + cover.n + '.webp' }"
+            :aria-pressed="coverGallery === '/img/cover-' + cover.n + '.webp'"
+            @click="coverGallery = '/img/cover-' + cover.n + '.webp'">
+            <img class="sys-img" :src="displayCover('/img/cover-' + cover.n + '.webp')" alt="" loading="lazy" />
+            <span>{{ cover.label }}</span>
           </button>
         </div>
         <div v-if="coverChoice === 'upload'" class="cover-upload">
@@ -1218,7 +1410,7 @@
           <span v-if="coverUploadError" class="field-hint warn-hint">{{ coverUploadError }}</span>
         </div>
         <div class="cover-preview">
-          <img :src="selectedCover || '/img/cover-1.webp'" alt="封面预览" />
+          <img :src="displayCover(selectedCover || '/img/cover-1.webp')" :class="{ 'sys-img': isSystemImage(selectedCover || '/img/cover-1.webp') }" alt="封面预览" />
           <span v-if="coverChoice === 'default'" class="field-hint">默认轮换（示例）</span>
         </div>
       </div>
@@ -1235,26 +1427,27 @@
       <label>地点 <input id="publish-location" v-model="form.location" :aria-invalid="!!publishErrors.location" :aria-describedby="publishErrors.location ? 'publish-location-error' : undefined" placeholder="如：江安校区体育馆三楼，有电梯，提前 10 分钟在一楼大厅集合；拼车请写清出发地和目的地，如：春熙路出发 → 江安校区南门" @input="publishErrors.location = ''" /><span id="publish-location-error" v-if="publishErrors.location" class="field-hint warn-hint" role="alert">{{ publishErrors.location }}</span></label><span class="field-hint">必填，最多 100 字；先写校区，再写场馆与楼层、集合点</span><details class="field-examples"><summary>查看例子</summary><p class="field-hint">请先写校区（望江/华西/江安/眉山/其他），再写场馆与楼层；如有电梯/坡道请写明，如：江安校区体育馆三楼，有电梯。拼车请写清出发地和目的地，如：市中心春熙路出发 → 江安校区南门。拼单请写取餐点，如：江安校区六舍楼下取餐点。球场等多片场地的请写清场地号与集合点，如：江安校区体育馆三楼 3 号场门口集合。</p></details>
       <label>人数上限 <input id="publish-capacity" v-model.number="form.capacity" :aria-invalid="!!publishErrors.capacity" :aria-describedby="publishErrors.capacity ? 'publish-capacity-error' : undefined" type="number" min="1" max="100" @input="publishErrors.capacity = ''" /><span id="publish-capacity-error" v-if="publishErrors.capacity" class="field-hint warn-hint" role="alert">{{ publishErrors.capacity }}</span><span class="field-hint">范围 1–100 人；请按实际需要改人数，默认 4 人（含组织者自己）</span></label>
       <label class="field-label" for="publish-deadline">报名截止（必填）</label>
-      <div class="dt-row"><input id="publish-deadline" v-model="form.deadline" :aria-invalid="!!dtErrors.deadline" :aria-describedby="dtErrors.deadline ? 'publish-deadline-error' : undefined" :placeholder="'如：' + todayStr + ' 21:00'" @blur="onDTBlur('deadline')" @input="onDTInput('deadline')" /><button class="ghost picker-btn" type="button" @click="openPicker('form','deadline')">📅 选择</button></div>
+      <div class="dt-row"><input id="publish-deadline" v-model="form.deadline" :aria-invalid="!!dtErrors.deadline" :aria-describedby="dtErrors.deadline ? 'publish-deadline-error' : undefined" :placeholder="'如：' + todayStr + ' 21:00'" @blur="onDTBlur('deadline')" @input="onDTInput('deadline')" /><button class="ghost picker-btn" type="button" aria-label="选择报名截止时间" @click="openPicker('form','deadline')">📅 选择</button></div>
       <span id="publish-deadline-error" v-if="dtErrors.deadline" class="field-hint warn-hint" role="alert">{{ dtErrors.deadline }}</span>
       <span class="field-hint">点「📅 选择」打开日历，或直接按「年-月-日 时:分」输入（24 小时制）。</span>
       <span v-if="form.deadline && !dtErrors.deadline" class="field-hint">已选：{{ fmtWeek(form.deadline.replace('T', ' ')) }}</span>
       <span class="field-hint">截止须早于开始，建议提前 24 小时；临时活动可填在开始前不久，适合临时约饭。</span>
       <label class="field-label" for="publish-start_time">开始时间（必填）</label>
-      <div class="dt-row"><input id="publish-start_time" v-model="form.start_time" :aria-invalid="!!dtErrors.start_time" :aria-describedby="dtErrors.start_time ? 'publish-start_time-error' : undefined" :placeholder="'如：' + tomorrowStr + ' 10:00'" @blur="onDTBlur('start_time')" @input="onDTInput('start_time')" /><button class="ghost picker-btn" type="button" @click="openPicker('form','start_time')">📅 选择</button></div>
+      <div class="dt-row"><input id="publish-start_time" v-model="form.start_time" :aria-invalid="!!dtErrors.start_time" :aria-describedby="dtErrors.start_time ? 'publish-start_time-error' : undefined" :placeholder="'如：' + tomorrowStr + ' 10:00'" @blur="onDTBlur('start_time')" @input="onDTInput('start_time')" /><button class="ghost picker-btn" type="button" aria-label="选择开始时间" @click="openPicker('form','start_time')">📅 选择</button></div>
       <span id="publish-start_time-error" v-if="dtErrors.start_time" class="field-hint warn-hint" role="alert">{{ dtErrors.start_time }}</span>
       <span class="field-hint">点「📅 选择」打开日历，或直接按「年-月-日 时:分」输入（24 小时制）。</span>
       <span v-if="form.start_time && !dtErrors.start_time" class="field-hint">已选：{{ fmtWeek(form.start_time.replace('T', ' ')) }}</span>
       <label class="field-label" for="publish-end_time">结束时间（必填）</label>
-      <div class="dt-row"><input id="publish-end_time" v-model="form.end_time" :aria-invalid="!!dtErrors.end_time" :aria-describedby="dtErrors.end_time ? 'publish-end_time-error' : undefined" :placeholder="'如：' + tomorrowStr + ' 12:00'" @blur="onDTBlur('end_time')" @input="onDTInput('end_time')" /><button class="ghost picker-btn" type="button" @click="openPicker('form','end_time')">📅 选择</button></div>
+      <div class="dt-row"><input id="publish-end_time" v-model="form.end_time" :aria-invalid="!!dtErrors.end_time" :aria-describedby="dtErrors.end_time ? 'publish-end_time-error' : undefined" :placeholder="'如：' + tomorrowStr + ' 12:00'" @blur="onDTBlur('end_time')" @input="onDTInput('end_time')" /><button class="ghost picker-btn" type="button" aria-label="选择结束时间" @click="openPicker('form','end_time')">📅 选择</button></div>
       <span id="publish-end_time-error" v-if="dtErrors.end_time" class="field-hint warn-hint" role="alert">{{ dtErrors.end_time }}</span>
       <span class="field-hint">点「📅 选择」打开日历，或直接按「年-月-日 时:分」输入（24 小时制）。</span>
       <span v-if="form.end_time && !dtErrors.end_time" class="field-hint">已选：{{ fmtWeek(form.end_time.replace('T', ' ')) }}</span>
+      <p class="hint publish-change-notice">修改时间或取消活动后，系统会通知全部报名者。</p>
       </fieldset>
       <fieldset class="publish-group">
         <legend>活动介绍</legend>
-      <label>介绍 <textarea id="publish-description" v-model="form.description" :aria-invalid="!!publishErrors.description" :aria-describedby="publishErrors.description ? 'publish-description-error' : undefined" rows="3" @input="publishErrors.description = ''" placeholder="如：一起自习，互相监督、互不打扰；学习组如：高数自习，安静刷题，图书馆三楼大厅集合（科目/自习或讨论/集合点）；主题关键词：考研/四六级/自习；活动均为单次，想找固定搭子请写明频率，如：每周三晚固定；轮换玩法请写明本期玩什么，如：本周玩《长夜将明》；想认识同好请写明面向人群，如：欢迎新手、想认识羽毛球爱好者"></textarea><span id="publish-description-error" v-if="publishErrors.description" class="field-hint warn-hint" role="alert">{{ publishErrors.description }}</span><span class="field-hint">选填，最多 2000 字</span><span class="field-hint warn-hint">介绍是公开的，请勿填写微信号、手机号等联系方式</span></label>
-      <label>参与条件 <textarea id="publish-conditions" v-model="form.conditions" :aria-invalid="!!publishErrors.conditions" :aria-describedby="publishErrors.conditions ? 'publish-conditions-error' : undefined" rows="3" @input="publishErrors.conditions = ''" placeholder="如：水平不限，免费参加；没有球拍可提前说一声；新手友好，有人带，主持人会先教规则，零基础可来；费用请写明，如：AA 场地费 10 元；招募队友请写明水平、每周投入与合作期限，如：招募建模队友，要求会 Python，每周投入 8 小时以上，合作到国赛结束；夜间活动请写明灯光与结伴情况，如：全程路灯明亮，请穿亮色衣服；无障碍信息请写明：有无电梯/坡道、一楼集合点等。"></textarea><span id="publish-conditions-error" v-if="publishErrors.conditions" class="field-hint warn-hint" role="alert">{{ publishErrors.conditions }}</span><span class="field-hint">选填，最多 500 字</span><span class="field-hint warn-hint">参与条件是公开的，请勿填写微信号、手机号等联系方式</span></label>
+      <label>介绍 <textarea id="publish-description" v-model="form.description" :aria-invalid="!!publishErrors.description" :aria-describedby="publishErrors.description ? 'publish-description-error' : undefined" rows="3" @input="publishErrors.description = ''" placeholder="如：拍照类请写清取景特点与最佳光线时段；一起自习，互相监督、互不打扰；学习组如：高数自习，安静刷题，图书馆三楼大厅集合（科目/自习或讨论/集合点）；主题关键词：考研/四六级/自习；活动均为单次，想找固定搭子请写明频率，如：每周三晚固定；轮换玩法请写明本期玩什么，如：本周玩《长夜将明》；想认识同好请写明面向人群，如：欢迎新手、想认识羽毛球爱好者"></textarea><span id="publish-description-error" v-if="publishErrors.description" class="field-hint warn-hint" role="alert">{{ publishErrors.description }}</span><span class="field-hint">选填，最多 2000 字</span><span class="field-hint warn-hint">介绍是公开的，请勿填写微信号、手机号等联系方式</span></label>
+      <label>参与条件 <textarea id="publish-conditions" v-model="form.conditions" :aria-invalid="!!publishErrors.conditions" :aria-describedby="publishErrors.conditions ? 'publish-conditions-error' : undefined" rows="3" @input="publishErrors.conditions = ''" placeholder="如：水平不限，免费参加；没有球拍可提前说一声；新手友好，有人带，主持人会先教规则，零基础可来；费用请写明，如：AA 场地费 10 元；招募队友请写明水平、每周投入与合作期限，如：招募建模队友，要求会 Python，每周投入 8 小时以上，合作到国赛结束；夜间活动请写明灯光与结伴情况，如：全程路灯明亮，请穿亮色衣服；无障碍信息请写明：有无电梯/坡道、一楼集合点等。如需说明语言要求请写在这里。"></textarea><span id="publish-conditions-error" v-if="publishErrors.conditions" class="field-hint warn-hint" role="alert">{{ publishErrors.conditions }}</span><span class="field-hint">选填，最多 500 字</span><span class="field-hint warn-hint">参与条件是公开的，请勿填写微信号、手机号等联系方式</span></label>
       </fieldset>
       <div class="publish-actions">
         <button class="primary" :disabled="publishBusy" @click="publish">{{ publishBusy ? '提交中…' : '发布' }}</button>
@@ -1266,7 +1459,7 @@
       <button class="ghost" @click="exitDemoMode">退出演示模式</button>
     </footer>
     <div v-if="picker" class="picker-backdrop" @click.self="picker = null">
-      <div class="picker-pop" role="dialog" aria-label="选择日期时间">
+      <div class="picker-pop" role="dialog" aria-modal="true" aria-label="选择日期时间">
         <h4>{{ pickerTitle }}</h4>
         <div class="picker-nav">
           <button class="ghost" @click="pickerPrevMonth">‹ 上月</button>
@@ -1293,8 +1486,9 @@
         <p class="auth-modal-text">{{ authModal.text }}</p>
         <div v-if="authModal.input" class="message-box">
           <label class="field-label" for="confirm-note">{{ authModal.input.label }}</label>
-          <textarea id="confirm-note" v-model="authModal.input.value" rows="2" :aria-required="!!authModal.input.required" :aria-invalid="!!authModalInputError" aria-describedby="confirm-note-hint"></textarea>
-          <p id="confirm-note-hint" class="field-hint" :class="{ 'warn-hint': authModalInputError }" :role="authModalInputError ? 'alert' : undefined">{{ authModalInputError || ('最多 ' + authModal.input.maxLength + ' 字') }}</p>
+          <input v-if="authModal.input.kind === 'text'" id="confirm-note" ref="authModalInput" v-model="authModal.input.value" type="text" :aria-required="!!authModal.input.required" :aria-invalid="!!authModalInputError" :aria-describedby="authModal.input.maxLength != null ? 'confirm-note-hint' : undefined" @keydown.enter.prevent="confirmAuthModal()" />
+          <textarea v-else id="confirm-note" ref="authModalInput" v-model="authModal.input.value" rows="2" :aria-required="!!authModal.input.required" :aria-invalid="!!authModalInputError" :aria-describedby="authModal.input.maxLength != null ? 'confirm-note-hint' : undefined"></textarea>
+          <p v-if="authModalInputError || authModal.input.maxLength != null" id="confirm-note-hint" class="field-hint" :class="{ 'warn-hint': authModalInputError }" :role="authModalInputError ? 'alert' : undefined">{{ authModalInputError || ('最多 ' + authModal.input.maxLength + ' 字') }}</p>
         </div>
         <div v-if="authModal.onConfirm" class="auth-modal-actions">
           <button ref="authModalCancelBtn" type="button" class="ghost" @click="closeAuthModal()">{{ authModal.cancelLabel || '取消' }}</button>
@@ -1309,7 +1503,8 @@
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { Eye, EyeOff } from 'lucide-vue-next'
+import { Eye, EyeOff, Funnel, Check, ChevronDown } from 'lucide-vue-next'
+import LogoMark from './components/LogoMark.vue'
 import ActivityEditor from './components/ActivityEditor.vue'
 import OrganizerRoster from './components/OrganizerRoster.vue'
 import PagedList from './components/PagedList.vue'
@@ -1318,7 +1513,7 @@ import SectionNav from './components/SectionNav.vue'
 import RestrictedAccount from './components/RestrictedAccount.vue'
 import { readIdentity, saveIdentity, clearIdentity, readHall, saveHall } from './readonlyCache.js'
 // 应用版本号：与 backend/pom.xml、frontend/package.json 三处同步维护（规则见仓库根 CHANGELOG.md）。
-const APP_VERSION = '1.2.1'
+const APP_VERSION = '1.2.6'
 // ICP 备案号只在已备案的腾讯云域名/IP 上悬挂；微软云（海外）等其他入口不显示
 const SHOW_ICP = ['tangyuxiang.xyz', 'www.tangyuxiang.xyz', '43.143.97.80'].includes(window.location.hostname)
 const view = ref('hall')
@@ -1327,6 +1522,10 @@ const passwordPolicyText = computed(() => `${passwordPolicy.value.minLength}–$
 // 详情页从哪来（大厅 / 我的活动），返回时回到原地（2026-11-10 详情独立页）。
 const detailFrom = ref('hall')
 const menuOpen = ref(false)
+const hallFiltersOpen = ref(false)
+const hallFiltersBtn = ref(null), hallFiltersPanel = ref(null)
+let hallFiltersInertNodes = []
+let hallFiltersObserver = null
 // 顶栏用户菜单（昵称按钮 + 下拉）：普通披露；Esc 关闭并把焦点交还昵称按钮，
 // 焦点离开整个账户区时收起（点外/走完菜单项），不抢焦点。
 const userMenuOpen = ref(false)
@@ -1348,6 +1547,9 @@ const detailReadError = ref(''), detailRefreshing = ref(false)
 // OBS-5：本人参与事件流按需读取，默认不请求；切换活动/会话即作废。
 const partHistory = ref({ pid: null, open: false, loading: false, error: '', loaded: false, items: [] })
 let partHistorySeq = 0
+// 2026-12-01 任务 5：历史卡轨迹按参与 ID 独立缓存，不与详情页单例共用。
+const myPartHistories = ref({})
+const emptyMyHistory = Object.freeze({ open: false, loading: false, error: '', loaded: false, items: [] })
 const membershipNotice = ref(null)
 let navigationSeq = 0, queueRefreshAt = 0
 const acknowledgedConditions = new Map()
@@ -1398,6 +1600,8 @@ const hallCached = ref(false)
 const writesUnavailable = computed(() => !networkOnline.value || (token.value && (!sessionSynced.value || hallCached.value)))
 const account = ref(''), password = ref(''), nickname = ref('')
 const msg = ref('')
+const firstHallGuideVisible = ref(false)
+const NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY = 'cb_new_account_hall_guide_pending'
 // 2026-11-19 靶子 B：接受递补成功后横幅内嵌的入口（只由 accept() 成功分支设置）。
 const msgAction = ref(null) // { text, label, run }
 const acceptSuccess = ref(null)
@@ -1422,11 +1626,13 @@ const authModalBtn = ref(null)
 const authModalCancelBtn = ref(null)
 const authModalCard = ref(null)
 const authModalConfirmBtn = ref(null)
+const authModalInput = ref(null)
 // 打开浮层前记录触发元素，关闭时（无 focusAfter 的路径）把焦点还回去。
 let authModalTrigger = null
 const hall = ref([]), detail = ref(null), mine = ref([]), organized = ref([]), notifs = ref([]), unread = ref(0)
 // 任务 6（2026-11-19）：通知总条数（后端 /notifications 的 total），页签与顶部计数统一用它。
 const notifTotal = ref(0)
+const notifAllTotal = ref(0)
 // 阶段三 CEM-10（2026-11-15）：我的信用（信用分 + 流水，GET /me/credit）。
 const credit = ref(null), creditEntries = ref([])
 // 阶段四 CEM-09（2026-11-15）：举报 / 出勤申诉 / 账号恢复 / 治理工作台。
@@ -1438,6 +1644,7 @@ const appealForm = ref({ reason: '' })
 const appealBusy = ref(false)
 const myAppeals = ref([]), myComplaints = ref([])
 const recoveryForm = ref({ account: '', request_type: 1, reason: '', contact: '' })
+const recoveryStep = ref('nav')
 const recoveryMine = ref(loadRecoveryMine())   // 本机保存的 {id, query_token}（localStorage 'cb_recovery'）
 const recoveryQueryForm = ref({
   id: recoveryMine.value ? String(recoveryMine.value.id) : '',
@@ -1445,7 +1652,8 @@ const recoveryQueryForm = ref({
 })
 const recoveryStatusData = ref(null)
 const recoveryBusy = ref(false), recoveryQueryBusy = ref(false)
-const resetForm = ref({ credential: '', new_password: '' }), resetBusy = ref(false)
+const resetForm = ref({ credential: '', new_password: '', confirm_password: '' }), resetBusy = ref(false)
+const resetConfirmError = ref('')
 const adminData = ref(emptyAdminData())
 const adminLoading = ref(false), adminBusyKey = ref('')
 const adminResetCred = ref(null)            // {reqId, account, credential, expires_at}：仅显示一次
@@ -1466,12 +1674,53 @@ const API_PAGE_SIZE = 20
 const listPageInfo = ref({}), listEpoch = ref({ hall: 0, my: 0, org: 0, notif: 0, login: 0 })
 const myListPager = ref(null), adminUsersPath = ref('/admin/users?q=')
 const adminSections = [
-  { id: 'admin-overview', label: '总览' }, { id: 'admin-complaints', label: '举报队列' },
-  { id: 'admin-appeals', label: '申诉队列' }, { id: 'admin-recovery', label: '恢复申请' },
-  { id: 'admin-credit-reviews', label: '信用审查' }, { id: 'admin-bans-section', label: '封禁管理' },
-  { id: 'admin-activities-section', label: '活动治理' }, { id: 'admin-admins-section', label: '管理员' },
-  { id: 'admin-actions', label: '治理审计' },
+  { id: 'admin-overview', label: '总览' },
+  { id: 'admin-complaints', label: '举报队列', itemsField: 'complaints', countField: 'complaints_pending', overdueField: 'complaints_overdue' },
+  { id: 'admin-appeals', label: '申诉队列', itemsField: 'appeals', countField: 'appeals_pending', overdueField: 'appeals_overdue' },
+  { id: 'admin-recovery', label: '恢复申请', itemsField: 'recovery', countField: 'recovery_pending', overdueField: 'recovery_overdue' },
+  { id: 'admin-credit-reviews', label: '信用审查', itemsField: 'creditReviews', countField: 'credit_reviews_pending', overdueField: 'credit_reviews_overdue' },
+  { id: 'admin-bans-section', label: '封禁管理', itemsField: 'users', countField: 'bans_active', overdueField: 'bans_review_overdue' },
+  { id: 'admin-activities-section', label: '活动治理', itemsField: 'activities' },
+  { id: 'admin-admins-section', label: '管理员', itemsField: 'admins' },
+  { id: 'admin-actions', label: '治理审计', itemsField: 'actions' },
 ]
+const adminSectionSummary = computed(() => Object.fromEntries(adminSections.slice(1).map(section => [section.id, {
+  count: section.countField ? (adminData.value.overview?.[section.countField] ?? 0) : adminData.value[section.itemsField].length,
+  overdue: adminData.value.overview?.[section.overdueField] ?? 0,
+}])))
+const adminCollapsed = ref(new Map())
+// 首次完整加载后只初始化未手动操作的项；标记阻止后续刷新覆盖折叠状态，切换会话才重置。
+const adminDefaultsInitialized = ref(false)
+watch(token, () => { adminCollapsed.value = new Map(); adminDefaultsInitialized.value = false })
+function initializeAdminSections() {
+  if (adminDefaultsInitialized.value) return
+  const collapsed = new Map(adminCollapsed.value)
+  for (const section of adminSections) {
+    if (!section.itemsField || collapsed.has(section.id)) continue
+    collapsed.set(section.id, !adminData.value[section.itemsField].length
+      && (section.id !== 'admin-bans-section' || !adminData.value.bans.length))
+  }
+  adminCollapsed.value = collapsed
+  adminDefaultsInitialized.value = true
+}
+function toggleAdminSection(id) {
+  if (id === 'admin-overview') return
+  const collapsed = new Map(adminCollapsed.value)
+  collapsed.set(id, !collapsed.get(id))
+  adminCollapsed.value = collapsed
+}
+async function jumpToAdminSection(id) {
+  if (!adminSections.some(section => section.id === id)) return
+  const collapsed = new Map(adminCollapsed.value)
+  collapsed.set(id, false)
+  adminCollapsed.value = collapsed
+  await nextTick()
+  const target = document.getElementById(id)
+  if (!target) return
+  const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  target.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+  target.focus({ preventScroll: true })
+}
 function rememberListPage(key, response, fallbackSize = 50) {
   const rows = pagedItems(response)
   listPageInfo.value[key] = { page: pageOf(response), pageSize: response?.pageSize || response?.size || fallbackSize,
@@ -1480,6 +1729,13 @@ function rememberListPage(key, response, fallbackSize = 50) {
   return rows
 }
 watch(token, () => { listPageInfo.value = {} })
+watch(token, () => {
+  ++notifReadSeq
+  notifPage.value = 1
+  notifHasMore.value = false
+  notifTotal.value = 0
+  notifAllTotal.value = 0
+})
 const hallPage = ref(0), hallHasMore = ref(false), hallMoreBusy = ref(false)
 // G07：搜索覆盖当前类别全部页；含防抖阶段，不把尚未读取完整误报为零结果。
 const hallMoreError = ref('')
@@ -1490,12 +1746,59 @@ const myPage = ref(0), myHasMore = ref(false), myMoreBusy = ref(false)
 const orgPage = ref(0), orgHasMore = ref(false), orgMoreBusy = ref(false)
 let myReadSeq = 0, orgReadSeq = 0
 const myRetryAppend = ref(false), orgRetryAppend = ref(false)
-const notifPage = ref(0), notifHasMore = ref(false), notifMoreBusy = ref(false)
-// 通知页筛选（纯前端，只作用于已加载页；未读按组最新一条判定）。
+const notifPage = ref(1), notifPageSize = ref(API_PAGE_SIZE), notifHasMore = ref(false), notifMoreBusy = ref(false)
+const notifListRoot = ref(null), notifFailedPage = ref(null)
+let notifReadSeq = 0
+// 未读页签仅筛当前原始 API 页里的已读状态；类型筛选由通知接口处理。
 const notifFilter = ref('all')
+const notifType = ref('')
+const NOTIF_TYPE_GROUPS = [
+  { key: '', label: '全部类型', types: [] },
+  { key: 'signup', label: '报名', types: ['报名'] },
+  { key: 'waitlist', label: '候补与递补', types: ['候补', '邀请'] },
+  { key: 'change', label: '活动变更与取消', types: ['变更', '取消'] },
+  { key: 'quit', label: '退出', types: ['退出'] },
+  { key: 'message', label: '留言', types: ['留言'] },
+]
+function notifTypeParam() { return (NOTIF_TYPE_GROUPS.find(g => g.key === notifType.value)?.types || []).join(',') }
+function setNotifType(key) { notifType.value = key; loadNotif() }
+// 通知类型仅改披露呈现；六档映射、接口参数与 setNotifType 保持原样。
+const notifTypeMenuOpen = ref(false), notifTypeBtn = ref(null), notifTypeMenuRoot = ref(null)
+const notifTypeMenuPlacement = ref({})
+const notifTypeLabel = computed(() => NOTIF_TYPE_GROUPS.find(g => g.key === notifType.value)?.label || '全部类型')
+function closeNotifTypeMenu(refocus = true) {
+  if (!notifTypeMenuOpen.value) return
+  notifTypeMenuOpen.value = false
+  if (refocus) nextTick(() => notifTypeBtn.value?.focus({ preventScroll: true }))
+}
+function toggleNotifTypeMenu() {
+  if (notifTypeMenuOpen.value) { closeNotifTypeMenu(); return }
+  const frame = notifTypeBtn.value.closest('.notif-filter-left').getBoundingClientRect()
+  const headerBottom = Math.max(0, document.querySelector('header')?.getBoundingClientRect().bottom || 0)
+  const tabbarHeight = document.querySelector('.tabbar')?.getBoundingClientRect().height || 0
+  const below = Math.max(0, window.innerHeight - tabbarHeight - frame.bottom - 16)
+  const above = Math.max(0, frame.top - headerBottom - 16)
+  const upwards = below < 300 && above > below
+  notifTypeMenuPlacement.value = {
+    top: upwards ? 'auto' : 'calc(100% + 8px)',
+    bottom: upwards ? 'calc(100% + 8px)' : 'auto',
+    maxHeight: Math.max(62, Math.floor(upwards ? above : below)) + 'px',
+  }
+  // 开层不抢焦点；Tab 自然进入选项，不修改 body 锁或滚动位置。
+  notifTypeMenuOpen.value = true
+}
+function onNotifTypeOutsideClick(e) {
+  if (notifTypeMenuOpen.value && !notifTypeMenuRoot.value?.contains(e.target)) closeNotifTypeMenu()
+}
+function onNotifTypeFocusOut(e) {
+  if (e.relatedTarget && !notifTypeMenuRoot.value?.contains(e.relatedTarget)) closeNotifTypeMenu(false)
+}
+watch([view, token, () => user.value?.id], () => closeNotifTypeMenu(false), { flush: 'sync' })
 const q = ref(''), category = ref(''), timeSlot = ref('')
 // 2026-11-22：大厅筛选拆「日期 × 时段」两维；dateFilter 为空 = 不限日期，custom 时用 datePick（YYYY-MM-DD）。
 const dateFilter = ref(''), datePick = ref('')
+// 指定日期属于日期筛选；搜索词不计入筛选按钮的激活项数。
+const hallFilterActiveCount = computed(() => [dateFilter.value, timeSlot.value, campus.value, category.value, onlyHasSeats.value].filter(Boolean).length)
 // 任务 2（2026-11-11）：登录页侧栏的大厅摘要（公开接口，未登录也能看）。
 const loginHall = ref([])
 const activityCategories = ['羽毛球', '桌游', '学习组', '其他']
@@ -1526,7 +1829,8 @@ const accent = ref(ACCENTS[localStorage.getItem('accent')] ? localStorage.getIte
 const heroCanvas = ref(null)
 // 类别色：卡片色条、类别徽章、名额环、星图共用（CSS 变量 --cat）。
 const CAT_COLORS = { 羽毛球: '#12b886', 桌游: '#e64980', 学习组: '#4c6ef5', 其他: '#f59f00' }
-function catStyle(category, i) { return { '--cat': CAT_COLORS[category] || CAT_COLORS['其他'], '--i': i } }
+const CAT_INK = { 羽毛球: '#04331F', 桌游: '#2B0213', 学习组: '#020617', 其他: '#3D2700' }
+function catStyle(category, i) { return { '--cat': CAT_COLORS[category] || CAT_COLORS['其他'], '--cat-ink': CAT_INK[category] || CAT_INK['其他'], '--i': i } }
 // 卡片聚光：指针位置写进 CSS 变量，由 CSS 画跟随光斑（只在有鼠标的设备上可见）。
 function spot(e) {
   const r = e.currentTarget.getBoundingClientRect()
@@ -1641,6 +1945,8 @@ const quickAccount = ref('')
 const campus = ref('')
 // 任务 8/18：每秒刷新一次的时钟，驱动报名截止倒计时与递补邀请剩余秒数。
 const nowTick = ref(Date.now())
+const hallSearchExamples = ['试试搜：羽毛球、自习', '试试搜：拼饭、二食堂', '试试搜：拍照、外拍', '试试搜：桌游、考研']
+const hallSearchPlaceholder = computed(() => hallSearchExamples[Math.floor(nowTick.value / 4000) % hallSearchExamples.length])
 // 任务 9：留言草稿（详情页）与回复草稿（按留言 id）。
 const messageDraft = ref('')
 // 任务 17（2026-11-10）：本人发过的留言及组织者回复（GET /api/activities/{id}/messages）。
@@ -1652,8 +1958,9 @@ const activityStatusMap = ref({})
 // 任务 10：候补排名缓存（参与 id -> 名次），/api/my 无 rank 时由详情接口补齐。
 const waitingRanks = ref({})
 // 任务 10：改密码表单。
-const pwForm = ref({ oldPw: '', newPw: '' })
+const pwForm = ref({ oldPw: '', newPw: '', confirmPw: '' })
 const pwBusy = ref(false)
+const pwConfirmError = ref('')
 // G01：个人资料页（昵称 + 本人可选联系方式）。联系方式只在资料页读取/编辑，
 // 不进入活动公开详情、名单或其他用户视图。
 const profileForm = ref({ nickname: '', contact: '' })
@@ -1905,7 +2212,7 @@ async function postConfirmable(path, body, idempotencyKey, fallbackText, cancelT
     } catch (e) {
       if (!isConflict(e)) throw e
       if (token.value !== sessionToken) throw e
-      if (!confirm(conflictText(e) + (fallbackText ? '\n' + fallbackText : '') + '\n是否继续？')) {
+      if (!await modalConfirm(conflictText(e) + (fallbackText ? '\n' + fallbackText : '') + '\n是否继续？')) {
         if (cancelText) showMsg(cancelText, 3000)
         return CONFLICT_CANCELLED
       }
@@ -1983,6 +2290,13 @@ function fmtWeek(s) {
   const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
   return `${m[1]}-${m[2]}-${m[3]} ${WEEK[d.getDay()]} ${periodWord(+m[4])} ${m[4]}:${m[5]}`
 }
+function fmtWeekSeconds(s) {
+  if (!s) return ''
+  const m = String(s).replace('T', ' ').match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?/)
+  if (!m) return fmt(s)
+  const d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5])
+  return `${m[1]}-${m[2]}-${m[3]} ${WEEK[d.getDay()]} ${periodWord(+m[4])} ${m[4]}:${m[5]}:${m[6] || '00'}`
+}
 // 任务 8（2026-11-19）：大厅卡片补结束时间，只取 HH:mm，取不到返回空串。
 function fmtHM(s) {
   if (!s) return ''
@@ -2050,7 +2364,7 @@ function durationText(a) {
 // 标题徽标上的「报名已截止」（statusLabel 负责）；详情页该文案本就有
 // deadlinePassed 守卫，不受影响。
 function deadlineCountdown(a) {
-  if (!a || !a.deadline) return ''
+  if (!a || !a.deadline || ['CANCELLED', 'ENDED'].includes(a.status)) return ''
   const diff = parseShanghai(a.deadline) - nowTick.value
   if (diff <= 0) return ''
   const mins = Math.floor(diff / 60000)
@@ -2325,6 +2639,12 @@ function activityEnded(a) {
   if (a.status === 'ENDED' || a.status === 'CANCELLED') return true
   return !!a.end_time && parseShanghai(a.end_time) <= nowTick.value
 }
+// 任务（2026-11-30 用户定）：大厅展示上限——活动结束满 7 天不再展示。
+function hallStaleEnded(a) {
+  if (!a || a.status !== 'ENDED' || !a.end_time) return false
+  const ts = parseShanghai(a.end_time)
+  return Number.isFinite(ts) && ts + 7 * 24 * 3600 * 1000 <= nowTick.value
+}
 // 任务 11（2026-11-20）：「今天就能去」徽标——开始日期是东八区今天且尚未开始。
 // 日期只取前 10 位，与 deadlineIsToday / isNewToday 同口径；已结束的不显示。
 function startsTodayUpcoming(a) {
@@ -2414,6 +2734,14 @@ function cardButtonText(a) {
   if (a.my_status === 'INVITED') return '待确认 · 查看详情'
   return a.my_status === 'FORMAL' ? '已报名 · 查看详情' : '查看详情'
 }
+// 大厅只派生按钮呈现；报名资格、候补判断与提交仍复用详情页同一套函数。
+function hallCardSignupState(a) {
+  if (a?.my_status === 'FORMAL') return { kind: 'formal', label: '已报名', disabled: true }
+  if (a?.my_status === 'WAITING') return { kind: 'waiting', label: '候补中', disabled: true }
+  if (a?.my_status === 'INVITED') return { kind: 'invited', label: '待确认', disabled: true }
+  if (canSignup(a)) return { kind: 'signup', label: joinsQueue(a) ? '加入候补' : '报名', disabled: false }
+  return { kind: 'unavailable', label: statusLabel(a) || signupTerminalText(a) || '暂不可报名', disabled: true }
+}
 // 任务 5：校区派生（地点文本含校区词即命中；四词皆无归「其他」；
 // 地点含多个校区词时，筛任一命中词都列出）。
 function campusOf(location) {
@@ -2432,6 +2760,12 @@ function selectHallCategory(c) {
   if (category.value === c) return
   category.value = c
   loadHall()
+}
+function resetHallFilters() {
+  const categoryChanged = category.value !== ''
+  dateFilter.value = ''; datePick.value = ''; timeSlot.value = ''
+  campus.value = ''; category.value = ''; onlyHasSeats.value = false
+  if (categoryChanged) loadHall()
 }
 // 专用“全部学习组”入口清掉可能冲突的旧筛选，继续复用现有分页请求。
 function browseAllStudyGroups() {
@@ -2521,7 +2855,7 @@ function hasOpenSeat(a) {
 }
 const filteredHall = computed(() => {
   // 任务 9（2026-11-10）：已取消活动默认不在大厅列出。
-  let list = hall.value.filter(a => a.status !== 'CANCELLED')
+  let list = hall.value.filter(a => a.status !== 'CANCELLED' && !hallStaleEnded(a))
   const needle = q.value.trim().toLowerCase()
   if (needle) {
     const periodWords = ['凌晨', '上午', '下午', '晚上']
@@ -2576,6 +2910,12 @@ const filteredHall = computed(() => {
 const hallHasFilters = computed(() => !!q.value.trim() || !!campus.value || !!dateFilter.value || !!timeSlot.value || !!category.value || onlyHasSeats.value)
 const hallActiveCards = computed(() => hallHasFilters.value ? filteredHall.value : filteredHall.value.filter(a => !activityEnded(a)))
 const hallEndedCards = computed(() => hallHasFilters.value ? [] : filteredHall.value.filter(activityEnded))
+const endedHallTitleSummary = computed(() => {
+  const titles = hallEndedCards.value.map(a => String(a.title || '').trim()).filter(Boolean)
+  const shown = titles.slice(0, 3)
+  if (titles.length > shown.length) shown.push('…')
+  return shown.join('、')
+})
 // 任务 10：有搜索词且当前 0 结果（不含加载中/加载失败/补拉中）时，隐藏大厅横幅与空态封面。
 const searchNoResult = computed(() => !!q.value.trim() && !hallSearchIncomplete.value && !loadError.value && !filteredHall.value.length)
 // 任务 11：搜索 0 结果时，从可报名活动（OPEN、未取消、未过截止）里挑最接近的一个；
@@ -2681,10 +3021,10 @@ const groupedNotifs = computed(() => {
   const groups = []
   for (const n of notifs.value) {
     const key = (n.activity_id ?? '') + '|' + notifActor(n) + '|' + n.type
-    const g = groups.find(g => g.key === key
+    const g = groups.find(g => g.gkey === key
       && FOLDABLE_TYPES.includes(n.type) && n.type === g.latest.type
       && Math.abs(new Date(n.created_at) - new Date(g.latest.created_at)) <= 30 * 60 * 1000)
-    if (g) { g.items.push(n); g.count++; if (notifIsNewer(n, g.latest)) g.latest = n } else { groups.push({ key, latest: n, items: [n], count: 1 }) }
+    if (g) { g.items.push(n); g.count++; if (notifIsNewer(n, g.latest)) g.latest = n } else { groups.push({ key: key + '|' + n.id, gkey: key, latest: n, items: [n], count: 1 }) }
   }
   return groups
 })
@@ -2695,6 +3035,18 @@ function groupHasUnread(g) {
 const visibleGroups = computed(() => notifFilter.value === 'unread'
   ? groupedNotifs.value.filter(g => groupHasUnread(g))
   : groupedNotifs.value)
+const notifPageCount = computed(() => Math.max(1, Math.ceil(notifTotal.value / notifPageSize.value)))
+const notifPageSummary = computed(() => {
+  const groups = visibleGroups.value.length
+  if (notifFilter.value === 'unread') {
+    const count = notifs.value.filter(n => !n.read_at).length
+    return `本页未读 ${count} 条 · ${groups} 组（全部通知共 ${notifAllTotal.value} 条）`
+  }
+  const scope = notifType.value
+    ? `${NOTIF_TYPE_GROUPS.find(g => g.key === notifType.value)?.label || '所选类型'}共 ${notifTotal.value} 条通知`
+    : `共 ${notifTotal.value} 条通知`
+  return `本页 ${notifs.value.length} 条 · ${groups} 组，${scope}`
+})
 // 任务 3：折叠行可展开 / 收起（点一下展开被折叠的各条，标题逐条可见）。
 function toggleGroup(key) {
   const s = new Set(expandedGroups.value)
@@ -2972,6 +3324,12 @@ function onConfirmInput() {
   if (regPwdError.value && password.value) regPwdError.value = ''
   if (regConfirmError.value && passwordConfirm.value === password.value) nextTick(() => { if (passwordConfirm.value === password.value) regConfirmError.value = '' })
 }
+function onPwConfirmInput() {
+  if (pwConfirmError.value && pwForm.value.confirmPw === pwForm.value.newPw) nextTick(() => { if (pwForm.value.confirmPw === pwForm.value.newPw) pwConfirmError.value = '' })
+}
+function onResetConfirmInput() {
+  if (resetConfirmError.value && resetForm.value.confirm_password === resetForm.value.new_password) nextTick(() => { if (resetForm.value.confirm_password === resetForm.value.new_password) resetConfirmError.value = '' })
+}
 function submitRegister() {
   // 任务 1（2026-11-21）：按页面字段顺序逐项校验，汇总成页顶横幅；首个错误字段获得焦点。
   regErrors.value = { account: '', nickname: '' }
@@ -3055,7 +3413,9 @@ function isAuthViewNow() { return !user.value && view.value !== 'recovery' }
 function showAuthModal(title, text, focusAfter = null, { confirmLabel = '' } = {}) {
   if (!text) return
   if (sessionExpiredNotice.value && !token.value) { msg.value = sessionExpiredNotice.value; return }
-  authModalTrigger = (document.activeElement instanceof HTMLElement) ? document.activeElement : null
+  const trigger = authModal.value.visible ? authModalTrigger : document.activeElement
+  if (authModal.value.visible) closeAuthModal()
+  authModalTrigger = trigger instanceof HTMLElement ? trigger : null
   authModal.value = { visible: true, title: title || '提示', text: String(text), focusAfter, confirmLabel, cancelLabel: '', onConfirm: null, onClose: null, confirmed: false }
   document.body.style.overflow = 'hidden'
   nextTick(() => { if (authModalBtn.value) authModalBtn.value.focus() })
@@ -3063,12 +3423,41 @@ function showAuthModal(title, text, focusAfter = null, { confirmLabel = '' } = {
 // 2026-11-17：确认框变体（双按钮；焦点默认落在「取消」上，Esc / 遮罩关闭均视为取消）。
 // 2026-11-20 任务 1：showConfirmModal 增加可选 onClose——关闭（含 Esc / 遮罩 / 取消）
 // 时回调，用于清除报名按钮的即时加载态；其余调用点不传，行为不变。
-function showConfirmModal(title, text, { confirmLabel = '确认', cancelLabel = '取消', onConfirm = null, onClose = null, input = null, returnFocus = null } = {}) {
+function showConfirmModal(title, text, { confirmLabel = '确认', cancelLabel = '取消', onConfirm = null, onClose = null, input = null, returnFocus = null, focusInput = false } = {}) {
   if (!text) return
-  authModalTrigger = returnFocus instanceof HTMLElement ? returnFocus : (document.activeElement instanceof HTMLElement ? document.activeElement : null)
+  const trigger = authModal.value.visible ? authModalTrigger : document.activeElement
+  if (authModal.value.visible) closeAuthModal()
+  authModalTrigger = returnFocus instanceof HTMLElement ? returnFocus : (trigger instanceof HTMLElement ? trigger : null)
   authModal.value = { visible: true, title: title || '请确认', text: String(text), focusAfter: null, confirmLabel, cancelLabel, onConfirm, onClose, input, confirmed: false }
   document.body.style.overflow = 'hidden'
-  nextTick(() => { if (authModalCancelBtn.value) authModalCancelBtn.value.focus() })
+  nextTick(() => {
+    if (!authModal.value.visible || authModal.value.onConfirm !== onConfirm) return
+    const first = focusInput ? authModalInput.value : authModalCancelBtn.value
+    if (first) first.focus()
+  })
+}
+// 等关闭后的回焦完成再继续顺序流程；取消、Esc 与遮罩均保留各自的取消返回值。
+function modalConfirm(text, opts = {}) {
+  if (!text) return Promise.resolve(false)
+  return new Promise(resolve => {
+    showConfirmModal(opts.title || '确认操作', text, {
+      ...opts,
+      onConfirm: () => nextTick(() => resolve(true)),
+      onClose: confirmed => { if (!confirmed) nextTick(() => resolve(false)) },
+    })
+  })
+}
+function modalPrompt(text, { kind = 'textarea', defaultValue = '', label = '输入内容', ...opts } = {}) {
+  if (!text) return Promise.resolve(null)
+  return new Promise(resolve => {
+    showConfirmModal(opts.title || '请输入', text, {
+      ...opts,
+      input: { kind, label, value: String(defaultValue ?? '') },
+      focusInput: true,
+      onConfirm: value => nextTick(() => resolve(value)),
+      onClose: confirmed => { if (!confirmed) nextTick(() => resolve(null)) },
+    })
+  })
 }
 const authModalInputError = computed(() => {
   const input = authModal.value.input
@@ -3097,13 +3486,58 @@ function closeAuthModal() {
   const trigger = authModalTrigger
   authModalTrigger = null
   authModal.value = { visible: false, title: '提示', text: '', focusAfter: null, confirmLabel: '', cancelLabel: '', onConfirm: null, onClose: null, confirmed: false }
-  if (!menuOpen.value) document.body.style.overflow = ''
-  if (f) nextTick(() => focusAuthField(f))
-  else if (trigger && document.contains(trigger)) nextTick(() => trigger.focus())
+  syncBodyScrollLock()
+  if (hallFiltersOpen.value) nextTick(focusHallFilters)
+  else if (f) nextTick(() => { if (!authModal.value.visible) focusAuthField(f) })
+  else if (trigger && document.contains(trigger)) nextTick(() => { if (!authModal.value.visible) trigger.focus() })
   if (typeof onClose === 'function') onClose(confirmed)
 }
 // ===== 2026-11-17：移动端覆盖式侧边抽屉（仅 ≤640px；桌面顶栏行为不变） =====
 function isMobileDrawer() { return typeof window !== 'undefined' && window.innerWidth <= 640 }
+// 每个覆盖层关闭时重新核对全部锁持有者，沿用原来关闭后恢复空值的口径。
+function syncBodyScrollLock() {
+  document.body.style.overflow = authModal.value.visible || hallFiltersOpen.value
+    || (menuOpen.value && isMobileDrawer()) || picker.value ? 'hidden' : ''
+}
+function openHallFilters() {
+  if (!isMobileDrawer() || authModal.value.visible) return
+  hallFiltersOpen.value = true
+}
+function focusHallFilters() {
+  if (!hallFiltersOpen.value || authModal.value.visible) return
+  const panel = hallFiltersPanel.value
+  const first = panel && Array.prototype.find.call(panel.querySelectorAll('button, input, select, [tabindex]'),
+    el => !el.disabled && el.getAttribute('tabindex') !== '-1' && el.getClientRects().length)
+  const target = first || panel
+  target?.focus({ preventScroll: true })
+}
+function closeHallFilters(refocus = true) {
+  if (!hallFiltersOpen.value) return
+  hallFiltersOpen.value = false
+  if (refocus) nextTick(() => {
+    if (!authModal.value.visible && hallFiltersBtn.value?.getClientRects().length) hallFiltersBtn.value.focus({ preventScroll: true })
+  })
+}
+function restoreHallFiltersBackground() {
+  hallFiltersObserver?.disconnect()
+  hallFiltersObserver = null
+  hallFiltersInertNodes.forEach(el => { el.inert = false })
+  hallFiltersInertNodes = []
+}
+function isolateHallFiltersBackground() {
+  const panel = hallFiltersPanel.value
+  const main = panel?.closest('main')
+  if (!main) return
+  const background = new Set([
+    document.querySelector('header'), document.querySelector('.tabbar'), document.querySelector('.app-footer'),
+    ...main.children, ...panel.parentElement.children,
+  ])
+  background.forEach(el => {
+    if (!el || el.contains(panel) || el.inert || el.matches('.hall-filters-backdrop, .auth-modal-backdrop, .picker-backdrop')) return
+    el.inert = true
+    hallFiltersInertNodes.push(el)
+  })
+}
 let drawerTouchX = null
 function onDrawerTouchStart(e) { drawerTouchX = e.touches && e.touches[0] ? e.touches[0].clientX : null }
 function onDrawerTouchEnd(e) {
@@ -3112,17 +3546,31 @@ function onDrawerTouchEnd(e) {
   if (x != null && x - drawerTouchX > 60) closeDrawer()
   drawerTouchX = null
 }
+function focusDrawerItem(target) {
+  const nav = mobileNav.value
+  if (!nav || !target) return
+  target.focus({ preventScroll: true })
+  // preventScroll 也禁止抽屉内部的自动滚动，只在这里补回自身的可见性滚动。
+  const frame = nav.getBoundingClientRect(), item = target.getBoundingClientRect()
+  const top = frame.top + nav.clientTop
+  if (item.top < top) nav.scrollTop += item.top - top
+  else if (item.bottom > top + nav.clientHeight) nav.scrollTop += item.bottom - top - nav.clientHeight
+}
 function closeDrawer(refocus = true) {
   menuOpen.value = false
-  if (refocus) nextTick(() => { if (menuBtn.value) menuBtn.value.focus() })
+  if (refocus) nextTick(() => { if (menuBtn.value) menuBtn.value.focus({ preventScroll: true }) })
 }
 function onDrawerBreakpointChange(e) {
-  if (e.matches && menuOpen.value) closeDrawer(false)
+  if (!e.matches) return
+  if (menuOpen.value) closeDrawer(false)
+  if (hallFiltersOpen.value) closeHallFilters(false)
 }
 function onDocKeydown(e) {
   if (e.key === 'Escape') {
     if (picker.value) { picker.value = null; return }
     if (authModal.value.visible) { closeAuthModal(); return }
+    if (notifTypeMenuOpen.value) { closeNotifTypeMenu(); return }
+    if (hallFiltersOpen.value) { closeHallFilters(); return }
     if (menuOpen.value && isMobileDrawer()) { closeDrawer(); return }
   }
   // 浮层打开时把 Tab 焦点圈定在浮层面板内（确认框与信息框通用）。
@@ -3138,16 +3586,47 @@ function onDocKeydown(e) {
     else if (!e.shiftKey && (active === last || !card.contains(active))) { e.preventDefault(); first.focus() }
     return
   }
+  if (e.key === 'Tab' && hallFiltersOpen.value) {
+    const panel = hallFiltersPanel.value
+    if (!panel) { e.preventDefault(); return }
+    const items = Array.prototype.slice.call(panel.querySelectorAll('button, a[href], input, select, textarea, [tabindex]'))
+      .filter(el => !el.disabled && el.getAttribute('tabindex') !== '-1' && el.getClientRects().length)
+    if (!items.length) { e.preventDefault(); panel.focus(); return }
+    const first = items[0], last = items[items.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || !panel.contains(active))) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && (active === last || !panel.contains(active))) { e.preventDefault(); first.focus() }
+    return
+  }
   if (e.key === 'Tab' && menuOpen.value && isMobileDrawer()) {
     const nav = mobileNav.value
     if (!nav) return
     const items = Array.prototype.slice.call(nav.querySelectorAll('button')).filter(el => !el.disabled)
     if (!items.length) return
-    const first = items[0], last = items[items.length - 1]
-    const active = document.activeElement
-    if (e.shiftKey && (active === first || !nav.contains(active))) { e.preventDefault(); last.focus() }
-    else if (!e.shiftKey && (active === last || !nav.contains(active))) { e.preventDefault(); first.focus() }
+    // 入场期间原生 Tab 聚焦中间项也会横滚 body，整个抽屉 Tab 路径统一处理。
+    e.preventDefault()
+    const index = items.indexOf(document.activeElement)
+    const next = e.shiftKey ? (index <= 0 ? items.length - 1 : index - 1) : (index + 1) % items.length
+    if (next === 0) nav.scrollTop = 0
+    else if (next === items.length - 1) nav.scrollTop = nav.scrollHeight
+    focusDrawerItem(items[next])
   }
+}
+function firstHallGuideSeenKey(accountName) {
+  return 'cb_new_account_hall_guide_seen:' + encodeURIComponent(String(accountName || '').trim())
+}
+function showPendingFirstHallGuide(sessionUser) {
+  let pending
+  try { pending = JSON.parse(localStorage.getItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY) || 'null') } catch (_) { pending = null }
+  const accountName = String(sessionUser?.account || '').trim()
+  if (!pending || !accountName || pending.account !== accountName) return
+  localStorage.removeItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY)
+  if (!localStorage.getItem(firstHallGuideSeenKey(accountName))) firstHallGuideVisible.value = true
+}
+function dismissFirstHallGuide() {
+  const accountName = String(user.value?.account || '').trim()
+  if (accountName) localStorage.setItem(firstHallGuideSeenKey(accountName), '1')
+  firstHallGuideVisible.value = false
 }
 async function login() {
   if (loginBusy.value) return
@@ -3162,6 +3641,7 @@ async function login() {
   loginHint.value = false
   try {
     const j = await api('/login', 'POST', { account: account.value, password: password.value })
+    firstHallGuideVisible.value = false
     token.value = j.token; localStorage.setItem('token', j.token); user.value = j.user; showMsg('登录成功')
     sessionSynced.value = true; sessionSyncFailed.value = false
     saveIdentity(apiBase.value, j.user)
@@ -3191,6 +3671,7 @@ async function login() {
     // 任务 15（2026-11-13）：切到大厅并渲染完成后回到页顶，注册成功横幅才在视口内。
     await nextTick()
     window.scrollTo(0, 0)
+    if (view.value === 'hall') showPendingFirstHallGuide(j.user)
     // 登录与注册成功反馈由 showMsg 呈现为自动消失的非阻塞提示；读取与跳转流程不变。
     loadHall(); loadNotif()
     if (view.value === 'my') { loadMy(); loadOrganized(); loadCredit(); loadMyGovernance() }
@@ -3296,6 +3777,7 @@ async function register() {
   try {
     // 昵称留空时取账号前 30 个 Unicode 字符（按字符计，非字节计）。
     await api('/register', 'POST', { account: account.value, password: password.value, nickname: nickname.value || [...account.value].slice(0, 30).join('') })
+    localStorage.setItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY, JSON.stringify({ account: String(account.value).trim() }))
     await login()
     // 任务 5：login() 会把提示写成「登录成功」；注册路径须保留「注册成功」。
     // 任务 18：注册成功横幅同样 5 秒后自动消失。
@@ -3338,6 +3820,7 @@ async function submitResignup(aid, body, activity) {
     clearIdemKey(scope)
     if (j === CONFLICT_CANCELLED) return
     acknowledgedConditions.delete(String(aid))
+    refreshMembershipNotifications(c)
     // 任务 19 返工：重新报名后刷新当前详情（与 signup() 一致）——
     // 否则详情仍显示已退出（名额 0/6、「报名」按钮），与横幅/接口不一致。
     // openDetail 会清空 msg，须在它之后设置提示；只刷新当前正打开的同一活动。
@@ -3358,7 +3841,6 @@ async function submitResignup(aid, body, activity) {
     withdrawNotice.value = null
     loadMy()
     loadHall()
-    loadNotif()
   } catch (e) {
     if (c.token === token.value && !isUncertainErr(e)) clearIdemKey(scope)
     await recoverMembershipFailure(e, c)
@@ -3371,7 +3853,7 @@ async function resignupFromNotice() {
 // 任务 3（换号串号）：按账号缓存的前端状态集中清理——通知列表、
 // 未读数、我的活动（我报名的 + 我组织的）、详情页（含 my_status /
 // 组织者名单，均属当前账号视角）。登录成功后、退出时、token 失效时都走这里。
-function clearAccountState() { hallReadSeq++; hallSweepSeq = null; hallMoreBusy.value = false; hallLoading.value = false; hallMoreError.value = ''; cancelDrafts.clear(); rosterSeq++; rosterState.value = null; detailRosterState.value = null; rosterTargetId.value = null; rosterLoading.value = false; activityEditId.value = null; rescheduleOpen.value = false; navigationSeq++; detailSeq++; acknowledgedConditions.clear(); signupPending.value = false; signupBusy.value = false; resignupBusy.value = false; detailRefreshing.value = false; detailReadError.value = ''; membershipNotice.value = null; expiredRefreshed.value = new Set(); idemKeyCache.clear(); pendingConfirmations.clear(); actionBusy.value = new Set(); invalidateProfile(); myReadSeq++; orgReadSeq++; myPage.value = 0; orgPage.value = 0; myHasMore.value = false; orgHasMore.value = false; myMoreBusy.value = false; orgMoreBusy.value = false; activityStatusMap.value = {}; waitingRanks.value = {}; mine.value = []; organized.value = []; notifs.value = []; unread.value = 0; detail.value = null; acceptSuccess.value = null; highlightPartId.value = null; notifInviteMissing.value = null; myMessages.value = []; withdrawNotice.value = null; rosterActivity.value = null; rosterError.value = ''; credit.value = null; creditEntries.value = []; myAppeals.value = []; myComplaints.value = []; adminData.value = emptyAdminData(); adminResetCred.value = null; adminBanTarget.value = null; adminBanImpact.value = null; adminUserQuery.value = ''; userMenuOpen.value = false; notifFilter.value = 'all'; menuOpen.value = false; myError.value = ''; orgError.value = ''; profileForm.value = { nickname: '', contact: '' }; profileErrors.value = { nickname: '', contact: '' }; profileError.value = '' }
+function clearAccountState() { picker.value = null; hallReadSeq++; hallSweepSeq = null; hallMoreBusy.value = false; hallLoading.value = false; hallMoreError.value = ''; cancelDrafts.clear(); rosterSeq++; rosterState.value = null; detailRosterState.value = null; rosterTargetId.value = null; rosterLoading.value = false; activityEditId.value = null; rescheduleOpen.value = false; navigationSeq++; detailSeq++; acknowledgedConditions.clear(); signupPending.value = false; signupBusy.value = false; resignupBusy.value = false; detailRefreshing.value = false; detailReadError.value = ''; membershipNotice.value = null; expiredRefreshed.value = new Set(); idemKeyCache.clear(); pendingConfirmations.clear(); actionBusy.value = new Set(); invalidateProfile(); myReadSeq++; orgReadSeq++; myPage.value = 0; orgPage.value = 0; myHasMore.value = false; orgHasMore.value = false; myMoreBusy.value = false; orgMoreBusy.value = false; activityStatusMap.value = {}; waitingRanks.value = {}; mine.value = []; organized.value = []; notifs.value = []; unread.value = 0; detail.value = null; acceptSuccess.value = null; highlightPartId.value = null; notifInviteMissing.value = null; myMessages.value = []; withdrawNotice.value = null; rosterActivity.value = null; rosterError.value = ''; credit.value = null; creditEntries.value = []; myAppeals.value = []; myComplaints.value = []; adminData.value = emptyAdminData(); adminResetCred.value = null; adminBanTarget.value = null; adminBanImpact.value = null; adminUserQuery.value = ''; userMenuOpen.value = false; notifFilter.value = 'all'; notifType.value = ''; menuOpen.value = false; myError.value = ''; orgError.value = ''; profileForm.value = { nickname: '', contact: '' }; profileErrors.value = { nickname: '', contact: '' }; profileError.value = '' }
 // 顶栏披露：只有 nav 的四个主工作区进入「当前页」语义；详情沿用来源分区。
 const navCurrent = computed(() => ({
   hall: 'hall', my: 'my', notif: 'notif', publish: 'publish',
@@ -3392,6 +3874,7 @@ async function userMenuRun(fn) {
   try { await fn() } finally { userMenuOpen.value = false }
 }
 async function logout() {
+  clearCapRingCache()
   sessionExpiredNotice.value = ''
   const previousToken = token.value
   if (isAuthSuccessMsg(msg.value)) msg.value = ''
@@ -3406,14 +3889,39 @@ async function logout() {
     try { await fetch(root + '/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + previousToken } }) } catch (_) { }
   }
 }
-// UI 配图（2026-11-10，用户定：用通用配图，不按分类配专用图——专用图使用场景有限）。
-// 2026-11-17：活动可选封面——有 cover_url 用活动自己的，否则按 id 轮换 3 张通用封面；
-// 横幅与空状态仍共用 hero。
-function coverImg(activity) {
+// 场景图库共用 canonical 路径保存；主题与宽幅变体只在显示时解析。
+const COVER_GALLERY = [
+  { n: 1, label: 'G01 校园相遇' },
+  { n: 2, label: 'G02 草地结伴' },
+  { n: 3, label: 'G03 围桌共创' },
+  { n: 4, label: 'G04 羽毛球·双人练习' },
+  { n: 5, label: 'G05 羽毛球·四人双打' },
+  { n: 6, label: 'G06 羽毛球·新手热身' },
+  { n: 7, label: 'G07 桌游·合作探图' },
+  { n: 8, label: 'G08 桌游·策略棋盘' },
+  { n: 9, label: 'G09 桌游·轻松卡牌' },
+  { n: 10, label: 'G10 学习组·并肩自习' },
+  { n: 11, label: 'G11 学习组·项目讨论' },
+  { n: 12, label: 'G12 兴趣结伴·音乐交流' },
+]
+const COVER_CANONICAL_RE = /^\/img\/cover-(1[0-2]|[1-9])\.webp$/
+function displayCover(url, { wide = false } = {}) {
+  if (typeof url !== 'string' || !COVER_CANONICAL_RE.test(url)) return url
+  const suffix = (wide ? '-wide' : '') + (darkMode.value ? '-dark' : '')
+  return url.replace(/\.webp$/, suffix + '.webp')
+}
+function isSystemImage(url) {
+  return typeof url === 'string' && (
+    /^\/img\/cover-(1[0-2]|[1-9])(?:-dark|-wide(?:-dark)?)?\.webp$/.test(url)
+    || /^\/img\/hero(?:-dark)?\.webp(?:\?.*)?$/.test(url)
+  )
+}
+// 无手选封面时仍按活动 id 轮换三张通用图，不按类别分配。
+function coverImg(activity, { wide = false } = {}) {
   const a = activity || {}
-  if (a.cover_url) return a.cover_url
+  if (a.cover_url) return displayCover(a.cover_url, { wide })
   const n = ((Number(a.id ?? a.activity_id) || 0) % 3) + 1
-  return '/img/cover-' + n + '.webp'
+  return displayCover('/img/cover-' + n + '.webp', { wide })
 }
 // 2026-11-17：封面选择与上传。上传走 multipart，不能复用只发 JSON 的 api()，
 // 但仍用同一个 envelope 解包与错误文案；Authorization 头与 headers() 口径一致。
@@ -3482,7 +3990,7 @@ function initEditCover(d) {
   editCoverGallery.value = ''
   editCoverUploaded.value = ''
   const url = d && d.cover_url ? String(d.cover_url) : ''
-  const m = url.match(/^\/img\/cover-([123])\.webp$/)
+  const m = url.match(COVER_CANONICAL_RE)
   if (m) {
     editCoverChoice.value = 'gallery'
     editCoverGallery.value = url
@@ -3516,21 +4024,45 @@ async function saveEditCover(id) {
 // 由 .cap-ring-number（rem）叠加；画布不再 fillText，避免重影，role=img/aria-label 移到包裹层。
 // v2：弧线为类别色 → 主题色渐变，首次出现时按 easeOutBack 弹性转到当前比例（列表依次错开）；
 // 切换深浅色 / 配色时传 false 直接重画终态。减少动态效果时一律直接画终态。
+const capRingState = new Map()
+function clearCapRingCache() {
+  capRingState.forEach(({ raf }) => { if (raf) cancelAnimationFrame(raf) })
+  capRingState.clear()
+}
 function drawCapRings(animate = true) {
   const dark = darkMode.value
   const brand = getComputedStyle(document.body).getPropertyValue('--brand').trim() || '#6c4ef2'
   const still = !animate || reduceMotion()
   const ease = t => { const c = 1.6; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2 }
-  document.querySelectorAll('canvas.cap-ring').forEach((cv, idx) => {
+  // 保留跨分页的数值记录，只释放已离开 DOM 的画布与动画引用。
+  capRingState.forEach(state => {
+    if (state.element && !state.element.isConnected) {
+      if (state.raf) cancelAnimationFrame(state.raf)
+      state.element = null; state.raf = 0
+    }
+  })
+  let animationIndex = 0
+  document.querySelectorAll('canvas.cap-ring').forEach(cv => {
+    const key = cv.dataset.ringKey
     const formal = Number(cv.dataset.formal), cap = Number(cv.dataset.cap)
-    if (!cap || Number.isNaN(formal)) return
+    if (!key || !cap || Number.isNaN(formal)) return
+    const valueKey = `${formal}/${cap}`
+    const previous = capRingState.get(key)
+    const sameValue = previous?.valueKey === valueKey
+    // 同值同画布保留在播动画；强制重画必须绕过此守卫。
+    if (!still && sameValue && previous.element === cv) return
+    if (previous?.raf) cancelAnimationFrame(previous.raf)
+    const immediate = still || sameValue
+    const state = { valueKey, element: cv, raf: 0 }
+    capRingState.set(key, state)
     const ctx = cv.getContext('2d')
     const s = cv.width
     const cx = s / 2, cy = s / 2, r = s / 2 - 9
     const target = Math.min(1, formal / cap), color = CAT_COLORS[cv.dataset.cat] || brand
-    const t0 = performance.now() + Math.min(idx, 12) * 60, dur = 900
+    // 只给本次实际起播的环分配错峰位置。
+    const t0 = immediate ? 0 : performance.now() + Math.min(animationIndex++, 12) * 60, dur = 900
     function paint(now) {
-      const t = still ? 1 : Math.min(1, Math.max(0, (now - t0) / dur))
+      const t = immediate ? 1 : Math.min(1, Math.max(0, (now - t0) / dur))
       const frac = target * ease(t)
       ctx.clearRect(0, 0, s, s)
       ctx.lineWidth = 10
@@ -3544,7 +4076,7 @@ function drawCapRings(animate = true) {
         ctx.lineCap = 'round'
         ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * frac); ctx.stroke()
       }
-      if (t < 1) requestAnimationFrame(paint)
+      state.raf = t < 1 ? requestAnimationFrame(paint) : 0
     }
     paint(performance.now())
   })
@@ -3751,7 +4283,7 @@ async function loadLoginHall() {
     // 沿用站内分类名单口径，不改接口契约与服务端分页。
     const p = pageQuerySize(10)
     const j = await api('/activities?' + p.toString())
-    loginHall.value = hallOrder(rememberListPage('login-preview', j, 10).filter(a => a.status !== 'CANCELLED'))
+    loginHall.value = hallOrder(rememberListPage('login-preview', j, 10).filter(a => a.status !== 'CANCELLED' && !hallStaleEnded(a)))
   } catch (_) { loginHall.value = []; loginHallError.value = true }
 }
 async function openDetail(id) {
@@ -3800,6 +4332,7 @@ async function openDetail(id) {
     // 不再跳到列表最上方——之前 scrollIntoView 就是用户说的“跳到第一个”。
     view.value = 'detail'
     await nextTick()
+    if (d.my_status === 'EXPIRED' && d.participation_id && !d.result_note) void loadPartHistory()
     window.scrollTo(0, 0)
     drawCapRings()
   } catch (e) {
@@ -3838,10 +4371,23 @@ async function loadPartHistory() {
     if (current()) state.error = '参与记录读取失败：' + friendlyErr(e)
   } finally { if (current()) state.loading = false }
 }
+function partEventOutcomeText(e) {
+  if (e.event_type === 'SIGNUP_CLOSED') return e.from_status === 'INVITED' ? '报名截止，原邀请作废' : (e.detail || '报名截止，未获得名额')
+  if (e.event_type === 'INVITE_EXPIRED') return '邀请过期，未获得名额'
+  return ''
+}
+function expiredStatusText(obj) {
+  if (obj?.result_note) return obj.result_note
+  const event = [...partHistory.value.items].reverse().find(item =>
+    item.to_status === 'EXPIRED' && ['SIGNUP_CLOSED', 'INVITE_EXPIRED'].includes(item.event_type))
+  if (event) return partEventOutcomeText(event)
+  return partHistory.value.error ? '报名结果暂时无法确认' : '正在核对报名结果…'
+}
 function partEventTitle(e) {
-  if (e.event_type === 'SIGNUP_CLOSED') return e.from_status === 'INVITED' ? '报名截止，原邀请作废' : '报名截止，未获得名额'
+  const outcome = partEventOutcomeText(e)
+  if (outcome) return outcome
   return ({ SIGNUP_FORMAL: '报名成功', SIGNUP_WAITING: '加入候补', INVITE_ISSUED: '收到递补邀请',
-    INVITE_ACCEPTED: '已接受递补', INVITE_REJECTED: '已拒绝递补', INVITE_EXPIRED: '递补邀请已过期',
+    INVITE_ACCEPTED: '已接受递补', INVITE_REJECTED: '已拒绝递补',
     WITHDRAW: '已退出活动', ABANDON: '已放弃候补', ACTIVITY_CANCELLED: '活动已取消',
     MEMBER_REMOVED: '已被移出活动', RESCHEDULED: '活动信息已变更', CONDITIONS_CONFIRMED: '已确认参与条件',
   })[e.event_type] || '参与记录更新'
@@ -3851,14 +4397,91 @@ function partEventTransition(e) {
   // 旧服务端曾记录 INVITED→WAITING；不渲染成「重回候补」，也不改写原事件数据。
   if (legacyExpiryEvent(e)) return ''
   const labels = { FORMAL: '已报名', WAITING: '候补中', INVITED: '待确认', WITHDRAWN: '已退出', EXPIRED: '已过期', CANCELLED: '已取消' }
-  const after = labels[e.to_status]
+  if (e.event_type === 'SIGNUP_CLOSED') return `${labels[e.from_status] || '参与中'} → 已截止`
+  if (e.event_type === 'INVITE_EXPIRED') return `${labels[e.from_status] || '待确认'} → 邀请过期`
+  const after = e.event_type === 'ABANDON' && e.to_status === 'WITHDRAWN' ? '已放弃候补' : labels[e.to_status]
   if (!after) return ''
-  return labels[e.from_status] ? labels[e.from_status] + ' → ' + after : after
+  if (e.event_type === 'CONDITIONS_CONFIRMED') return `已确认参与条件（报名状态仍为${after}）`
+  const before = labels[e.from_status]
+    || (['SIGNUP_FORMAL', 'SIGNUP_WAITING'].includes(e.event_type) ? '尚未报名' : '')
+  return before ? before + ' → ' + after : after
 }
 function partEventDetail(e) {
   if (legacyExpiryEvent(e) || ['SIGNUP_CLOSED', 'CONDITIONS_CONFIRMED'].includes(e.event_type)) return ''
   return e.detail || ''
 }
+function myHistoryStamp(p) {
+  return JSON.stringify([p.user_id, p.updated_at, p.status, p.result_note, p.activity_status])
+}
+function myHistoryMatches(state, p) {
+  return !!state && state.session === token.value && state.owner === String(user.value?.id)
+    && state.base === apiBase.value && state.aid === String(p.activity_id)
+    && state.stamp === myHistoryStamp(p)
+}
+function myHistoryFor(p) {
+  const state = myPartHistories.value[p.id]
+  return myHistoryMatches(state, p) ? state : emptyMyHistory
+}
+function ensureMyHistory(p) {
+  if (!myHistoryMatches(myPartHistories.value[p.id], p)) {
+    myPartHistories.value[p.id] = { aid: String(p.activity_id), owner: String(user.value?.id),
+      session: token.value, base: apiBase.value, stamp: myHistoryStamp(p), seq: 0,
+      open: false, loading: false, error: '', loaded: false, items: [] }
+  }
+  return myPartHistories.value[p.id]
+}
+function toggleMyHistory(p, event) {
+  const state = ensureMyHistory(p)
+  state.open = event.target.open
+  if (state.open && !state.loaded && !state.loading) void loadMyHistory(p)
+}
+async function loadMyHistory(p) {
+  if (view.value !== 'my' || myTab.value !== 'history' || !token.value || user.value?.id == null) return
+  const pid = String(p.id), aid = String(p.activity_id), owner = String(user.value.id)
+  const state = ensureMyHistory(p)
+  if (state.loading) return
+  if (!/^\d+$/.test(pid) || !/^\d+$/.test(aid)
+    || (p.user_id != null && String(p.user_id) !== owner)) {
+    state.error = '参与记录与当前账号不一致，请重新查询我的活动'
+    return
+  }
+  const c = membershipContext(p.activity_id), seq = ++state.seq
+  state.loading = true; state.error = ''
+  const current = () => {
+    const row = mine.value.find(item => String(item.id) === pid)
+    return state === myPartHistories.value[pid] && seq === state.seq
+      && currentMembershipContext(c) && view.value === 'my' && myTab.value === 'history'
+      && row && myHistoryMatches(state, row)
+      && (row.user_id == null || String(row.user_id) === owner)
+  }
+  try {
+    const rows = await api('/participations/' + pid + '/events')
+    if (!current()) return
+    // 现有接口逐条带出三个归属 ID；缺失或串记录一律不展示。
+    if (!Array.isArray(rows) || rows.some(event => !event
+      || String(event.participation_id) !== pid || String(event.activity_id) !== aid
+      || String(event.user_id) !== owner)) throw new Error('参与记录与当前对象不一致，请重试')
+    state.items = rows; state.loaded = true
+  } catch (e) {
+    if (current()) state.error = '参与记录读取失败：' + friendlyErr(e)
+  } finally {
+    if (state === myPartHistories.value[pid] && seq === state.seq) state.loading = false
+  }
+}
+watch([token, () => user.value?.id, apiBase], () => { myPartHistories.value = {} }, { flush: 'sync' })
+watch([view, myTab], () => {
+  if (view.value === 'my' && myTab.value === 'history') return
+  for (const state of Object.values(myPartHistories.value)) {
+    if (state.loading) { state.seq++; state.loading = false }
+  }
+}, { flush: 'sync' })
+watch(mine, rows => {
+  const currentRows = new Map(rows.map(p => [String(p.id), p]))
+  for (const [pid, state] of Object.entries(myPartHistories.value)) {
+    const row = currentRows.get(pid)
+    if (!row || !myHistoryMatches(state, row)) delete myPartHistories.value[pid]
+  }
+}, { flush: 'sync' })
 // 任务 17（2026-11-10）：GET /activities/{id}/messages，本人只返回自己的留言。
 async function loadMyMessages(id) {
   if (!token.value) { myMessages.value = []; myMessagesError.value = ''; return }
@@ -3881,7 +4504,7 @@ async function loadCheckinCode(id) {
 async function doCheckin(d) {
   if (!d) return
   const id = d.activity_id || d.id
-  const input = prompt('请输入组织者公布的 6 位签到码', '')
+  const input = await modalPrompt('请输入组织者公布的 6 位签到码', { kind: 'text', label: '签到码', defaultValue: '' })
   if (input === null) return
   const code = String(input).trim()
   if (!code) return
@@ -3951,7 +4574,34 @@ async function refreshCurrentDetail(id) {
     if (seq === detailSeq && currentMembershipContext(c)) detailRefreshing.value = false
   }
 }
+// 大厅原地更新同一张卡片，不重置分页、筛选或滚动；详情/大厅计数字段在此归一。
+async function refreshHallCard(id) {
+  if (view.value !== 'hall') return false
+  const c = membershipContext(id), seq = hallReadSeq, cat = category.value
+  const current = () => view.value === 'hall' && currentMembershipContext(c) && currentHallRead(seq, cat, c.token)
+  try {
+    const fresh = await api('/activities/' + id)
+    if (!current()) return false
+    if (!await verifyDetailIdentity(fresh, c.token) || !current()) return false
+    const card = hall.value.find(a => String(a.id) === String(id))
+    if (!card || !fresh || (fresh.id != null && String(fresh.id) !== String(id))) return false
+    Object.assign(card, fresh, {
+      id: card.id,
+      my_status: fresh.my_status ?? null,
+      my_rank: fresh.my_rank,
+      status: fresh.status ?? card.status,
+      formal_count: fresh.formal_count ?? fresh.formal ?? card.formal_count ?? card.formal ?? 0,
+      waiting_count: fresh.waiting_count ?? fresh.waiting ?? card.waiting_count ?? card.waiting ?? 0,
+      reserved_count: fresh.reserved_count ?? fresh.reserved ?? card.reserved_count ?? card.reserved ?? 0,
+      capacity: fresh.capacity ?? card.capacity,
+    })
+    await nextTick()
+    if (current()) drawCapRings()
+    return current()
+  } catch (_) { return false }
+}
 async function refreshMembership(id) {
+  if (view.value === 'hall') return refreshHallCard(id)
   if (view.value === 'detail') return refreshCurrentDetail(id)
   if (view.value === 'my') return loadMy()
   return false
@@ -3997,6 +4647,7 @@ async function confirmSignupConditions(a, send, returnFocus = document.activeEle
     showConfirmModal(queue ? '最后确认一下就能加入候补队列' : '最后确认一下就能报上',
       '活动时间：' + fmtWeek(a.start_time) + ' – ' + fmtWeek(a.end_time)
         + '\n活动地点：' + String(a.location || '') + '\n参与条件：' + conditions
+        + '\n活动开始前退出不扣信用分；确认缺席扣 10 分。'
         + '\n点继续' + (queue ? '排队' : '报名') + '即表示已阅读并同意以上条件。', {
         returnFocus, confirmLabel: queue ? '我已阅读，继续排队' : '我已阅读，继续报名',
         onConfirm: () => submit(true),
@@ -4031,6 +4682,27 @@ async function signup(id, body, activity) {
     clearIdemKey(scope)
     if (j === CONFLICT_CANCELLED) return
     acknowledgedConditions.delete(String(id))
+    refreshMembershipNotifications(c)
+    if (view.value === 'hall') {
+      const refreshed = await refreshHallCard(id)
+      if (!currentMembershipContext(c)) return
+      if (!refreshed) await loadHall()
+      if (!currentMembershipContext(c)) return
+      await loadMy()
+      if (!currentMembershipContext(c)) return
+      const card = hall.value.find(a => String(a.id) === String(id))
+      signupError.value = ''; membershipNotice.value = null
+      // 局部刷新失败时优先采用本次提交响应，避免沿用旧卡片的参与状态。
+      const st = refreshed ? (card?.my_status || j?.my_status) : (j?.my_status || card?.my_status)
+      const rank = refreshed ? (card?.my_rank ?? j?.my_rank) : (j?.my_rank ?? card?.my_rank)
+      const conflictTitles = await conflictingFormalTitles(card || activity)
+      if (!currentMembershipContext(c)) return
+      showMsg(st === 'WAITING'
+        ? waitlistMsg(rank) + (conflictTitles.length ? '。提醒：该时段你已报名「' + conflictTitles.join('」「') + '」，如递补成功需二选一' : '')
+        : st === 'INVITED' ? '你收到递补邀请，请及时确认' : formalSignupSuccessText(card || activity))
+      withdrawNotice.value = null
+      return
+    }
     // 任务 1 + P1-6：报名返回只含 detail() 的字段（无时间/地点/组织者），
     // 直接用它覆盖详情会让 P1-6 那行变空白；改走重新拉详情（全字段），
     // 再置提示（openDetail 会清空 msg，须在它之后设置）。
@@ -4050,7 +4722,6 @@ async function signup(id, body, activity) {
     // 任务 8（2026-11-14）：报名成功后清除退出提示横幅。
     withdrawNotice.value = null
     loadHall()
-    loadNotif()
   } catch (e) {
     if (c.token === token.value && !isUncertainErr(e)) clearIdemKey(scope)
     await recoverMembershipFailure(e, c, { signup: true })
@@ -4114,6 +4785,7 @@ async function withdraw(pid, aid, title) {
     // 任务 3-1：详情刷新会清空提示（openDetail 置空 msg），先等刷新完成再置提示；
     // 刷新失败也不吞掉「已退出」。
     if (!currentMembershipContext(c)) return
+    refreshMembershipNotifications(c)
     await refreshCurrentDetail(aid)
     if (!currentMembershipContext(c)) return
     // 任务 19：退出提示带重新报名入口，5 秒后自动消失。
@@ -4130,7 +4802,6 @@ async function withdraw(pid, aid, title) {
     const snap = withdrawNotice.value
     setTimeout(() => { if (withdrawNotice.value === snap) withdrawNotice.value = null }, 5000)
     if (view.value === 'my') { loadMy(); loadOrganized(); loadCredit(); loadMyGovernance() } else { loadHall() }
-    loadNotif()
   } catch (e) { await recoverMembershipFailure(e, c) } finally { unlock() }
 }
 // 任务 7：组织者名单视图。复用详情接口（组织者才返回 roster 字段，
@@ -4160,7 +4831,7 @@ async function removeMember(r, activityId) {
   const unlock = lockActionKeys(['member-' + aid])
   if (!unlock) return
   try {
-    const reason = prompt(`移出成员「${r.nickname}」的原因：`, '')
+    const reason = await modalPrompt(`移出成员「${r.nickname}」的原因：`, { label: '移出原因', defaultValue: '' })
     if (reason === null) return
     const text = reason.trim()
     if (!text) { showMsg('请填写移出原因'); return }
@@ -4169,7 +4840,7 @@ async function removeMember(r, activityId) {
       : r.status === 'INVITED'
         ? '该成员的待确认邀请将作废并释放预留名额，符合条件的下一位候补将收到递补邀请。'
         : '该成员将退出活动并释放正式名额，符合条件的下一位候补将收到递补邀请。'
-    if (!confirm(`确认移出成员「${r.nickname}」？\n原因：${text}\n${impact}\n系统将通知该成员并保留处理记录；撤销移出不会自动恢复名额。`)) return
+    if (!await modalConfirm(`确认移出成员「${r.nickname}」？\n原因：${text}\n${impact}\n系统将通知该成员并保留处理记录；撤销移出不会自动恢复名额。`)) return
     await postRetryable('/activities/' + aid + '/members/' + r.user_id + '/remove', { reason: text })
     showMsg('已移出该成员')
     if (view.value === 'roster') await openRoster(aid)
@@ -4446,12 +5117,16 @@ async function useResetCredential() {
   if (resetBusy.value) return
   const credential = (resetForm.value.credential || '').trim()
   const newPassword = resetForm.value.new_password || ''
+  const confirmPassword = resetForm.value.confirm_password || ''
   if (!credential) { showMsg('请填写重置凭据'); return }
   if (!newPassword) { showMsg('请填写新密码'); return }
+  if (!confirmPassword) { resetConfirmError.value = '请再次输入密码'; return }
+  if (confirmPassword !== newPassword) { resetConfirmError.value = '两次输入的密码不一致，请重新输入'; return }
+  resetConfirmError.value = ''
   resetBusy.value = true
   try {
     await api('/recovery/reset', 'POST', { credential, new_password: newPassword })
-    resetForm.value = { credential: '', new_password: '' }
+    resetForm.value = { credential: '', new_password: '', confirm_password: '' }
     recoveryStatusData.value = null
     recoveryMine.value = null
     saveRecoveryMine(null)
@@ -4503,6 +5178,7 @@ async function loadAdmin() {
   } catch (_) { adminData.value.activities = [] }
   try { adminData.value.admins = pagedItems(await api('/admin/admins')) } catch (_) { adminData.value.admins = [] }
   try { adminData.value.actions = rememberListPage('admin-actions', await api('/admin/actions?page=1&pageSize=50')) } catch (_) { adminData.value.actions = [] }
+  initializeAdminSections()
   adminLoading.value = false
 }
 async function loadAdminUsers() {
@@ -4601,7 +5277,7 @@ async function banUser(u) {
   if (!(days >= 1 && days <= 30)) { showMsg('封禁期限须为 1 至 30 日'); return }
   const reason = (adminBanForm.value.reason || '').trim()
   if (!reason) { showMsg('请填写封禁原因'); return }
-  if (!confirm(`确认封禁「${u.nickname || u.account}」${days} 日？`)) return
+  if (!await modalConfirm(`确认封禁「${u.nickname || u.account}」${days} 日？`)) return
   adminBusyKey.value = 'ban-' + u.id
   try {
     const result = await api('/admin/users/' + u.id + '/ban', 'POST', {
@@ -4628,7 +5304,7 @@ async function unbanUser(b) {
   if (!b || adminBusyKey.value) return
   const reason = (b._reason || '').trim()
   if (!reason) { showMsg('请填写解封原因'); return }
-  if (!confirm(`确认解封「${b.nickname || b.account}」？`)) return
+  if (!await modalConfirm(`确认解封「${b.nickname || b.account}」？`)) return
   adminBusyKey.value = 'unban-' + b.user_id
   try {
     await api('/admin/users/' + b.user_id + '/unban', 'POST', { reason })
@@ -4640,7 +5316,7 @@ async function delistActivity(a) {
   if (!a || adminBusyKey.value) return
   const reason = (a._reason || '').trim()
   if (!reason) { showMsg('请填写下架原因'); return }
-  if (!confirm(`确认下架活动「${a.title}」？进行中的活动会被取消。`)) return
+  if (!await modalConfirm(`确认下架活动「${a.title}」？进行中的活动会被取消。`)) return
   adminBusyKey.value = 'act-' + a.id
   try {
     const result = await api('/admin/activities/' + a.id + '/delist', 'POST', { reason })
@@ -4748,7 +5424,7 @@ async function appointAdmin() {
 }
 async function revokeAdmin(ad) {
   if (!ad) return
-  const reason = prompt(`撤销「${ad.nickname || ad.account}」管理员权限的原因：`, '')
+  const reason = await modalPrompt(`撤销「${ad.nickname || ad.account}」管理员权限的原因：`, { label: '撤销原因', defaultValue: '' })
   if (reason === null) return
   const text = reason.trim()
   if (!text) { showMsg('请填写撤销原因'); return }
@@ -4758,48 +5434,95 @@ async function revokeAdmin(ad) {
     await loadAdmin()
   } catch (e) { showMsg(friendlyErr(e)) }
 }
-async function loadNotif() {
-  listEpoch.value.notif++
-  notifPage.value = 0
-  try {
-    const p = pageQuery()
-    const j = await api('/notifications?' + p.toString())
-    notifs.value = rememberListPage('notifications', j, API_PAGE_SIZE).map(normalizeNotif)
-    notifTotal.value = (j && typeof j.total === 'number') ? j.total : notifs.value.length
-    notifPage.value = pageOf(j, 1)
-    const u = j && (j.unread ?? j.unread_count)
-    unread.value = typeof u === 'number' ? u : notifs.value.filter(n => !n.read_at).length
-    notifHasMore.value = pagedHasMore(j, notifs.value.length)
-    notifError.value = ''
-  } catch (e) { notifError.value = friendlyErr(e); notifs.value = [] }
+// 会员状态变更的通知可能晚于 POST 发布；同一账号共用短时刷新窗口。
+// 导航不终止共享未读数同步；切号、切 API 或下一次成功变更立即作废旧窗口。
+let membershipNotifRefreshSeq = 0, membershipNotifTimers = [], notifRequestedPage = 1
+function notificationContext() {
+  return { token: token.value, owner: user.value?.id, base: apiBase.value }
 }
-// 通知分页加载更多（2026-11-15 规格）：追加下一页并按 id 去重，未读数沿用首屏值。
-async function loadMoreNotif() {
-  if (notifMoreBusy.value || !notifHasMore.value) return
+function currentNotificationContext(c) {
+  return !!c.token && c.owner != null && c.token === token.value
+    && c.owner === user.value?.id && c.base === apiBase.value
+}
+function cancelMembershipNotifications() {
+  membershipNotifRefreshSeq++
+  membershipNotifTimers.forEach(clearTimeout)
+  membershipNotifTimers = []
+}
+function refreshMembershipNotifications(c) {
+  if (!currentMembershipContext(c)) return
+  cancelMembershipNotifications()
+  const refresh = { ...notificationContext(), id: membershipNotifRefreshSeq, deadline: Date.now() + 2400 }
+  const read = () => {
+    if (!currentNotificationContext(refresh) || refresh.id !== membershipNotifRefreshSeq
+      || Date.now() > refresh.deadline) return
+    void loadNotif(view.value === 'notif' ? notifRequestedPage : 1, refresh)
+  }
+  // 第一次立即读，随后有限追读覆盖已观测到的约 0.4–1.13 秒发布窗口。
+  read()
+  membershipNotifTimers = [300, 650, 1000, 1400, 1850].map(delay => setTimeout(read, delay))
+}
+watch([token, () => user.value?.id, apiBase], () => {
+  cancelMembershipNotifications()
+  ++notifReadSeq
+  notifMoreBusy.value = false
+  notifRequestedPage = 1
+}, { flush: 'sync' })
+async function loadNotif(targetPage = 1, refresh = null) {
+  const requestedPage = Number(targetPage)
+  if (!Number.isInteger(requestedPage) || requestedPage < 1) return
+  const c = notificationContext()
+  if (!currentNotificationContext(c)) return
+  notifRequestedPage = requestedPage
+  const seq = ++notifReadSeq
+  const current = () => seq === notifReadSeq && currentNotificationContext(c)
+    && (!refresh || refresh.id === membershipNotifRefreshSeq)
+  const previousPage = notifPage.value
   notifMoreBusy.value = true
+  notifFailedPage.value = null
+  listEpoch.value.notif++
   try {
-    const next = notifPage.value + 1
-    const j = await api('/notifications?' + pageQuery(next).toString())
+    const p = pageQuery(requestedPage)
+    if (notifTypeParam()) p.set('type', notifTypeParam())
+    const j = await api('/notifications?' + p.toString())
+    if (!current()) return
     const items = rememberListPage('notifications', j, API_PAGE_SIZE).map(normalizeNotif)
-    const seen = new Set(notifs.value.map(n => n.id))
-    notifs.value = notifs.value.concat(items.filter(n => !seen.has(n.id)))
-    notifPage.value = next
-    notifHasMore.value = items.length > 0 && pagedHasMore(j, notifs.value.length)
-  } catch (e) { showMsg(friendlyErr(e)) } finally { notifMoreBusy.value = false }
+    const size = j?.pageSize || j?.page_size || j?.size || API_PAGE_SIZE
+    const total = (j && typeof j.total === 'number') ? j.total : items.length
+    notifs.value = items
+    notifTotal.value = total
+    if (!notifType.value) notifAllTotal.value = total
+    notifPage.value = pageOf(j, requestedPage)
+    notifPageSize.value = size
+    const u = j && (j.unread ?? j.unread_count)
+    unread.value = typeof u === 'number' ? u : items.filter(n => !n.read_at).length
+    notifHasMore.value = pagedHasMore(j, (notifPage.value - 1) * size + items.length)
+    notifError.value = ''
+    if (notifPage.value !== previousPage) {
+      await nextTick()
+      notifListRoot.value?.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' })
+    }
+  } catch (e) {
+    if (current()) { notifError.value = friendlyErr(e); notifFailedPage.value = requestedPage }
+  } finally {
+    if (seq === notifReadSeq && currentNotificationContext(c)) notifMoreBusy.value = false
+  }
 }
 async function readAll() {
   try { await api('/notifications/read-all', 'POST'); unread.value = 0; await loadNotif() } catch (e) { showMsg(friendlyErr(e)) }
 }
 // 2026-11-15 规格：点击单条通知即标为已读（本地先行更新，失败回滚）。
-// 通知页导流：先按既有语义标为已读，再切到「我的活动 · 候补」分区（不做接受/拒绝）。
+// 通知页导流：成功切到「我的活动 · 候补」并定位后再标已读（不做接受/拒绝）。
 // G19（2026-11-20）：补齐通知目标跳转链——定位到对应参与记录卡片并高亮；找不到时给出失效说明。
 function notifInvitationActive(n) {
   return n.type === '邀请' && (n.invitation_status == null || n.invitation_status === 'PENDING')
     && inviteCountdownText(n) !== '已过期'
 }
 async function viewWaitingFromNotif(n) {
-  if (!n || n.activity_id == null) return
-  void readOne(n)
+  if (!n || n.activity_id == null) {
+    showMsg('暂未找到这条候补记录，可去「我的活动—候补」查看。')
+    return
+  }
   myTab.value = 'waiting'
   go('my', { load: false })
   const c = membershipContext(n.activity_id)
@@ -4823,14 +5546,23 @@ async function viewWaitingFromNotif(n) {
   if (!ok) {
     notifInviteMissing.value = { activityId: n.activity_id, error: true, notification: n }
   } else if (target && (n.type !== '邀请' || notifInvitationActive(n))) {
-    highlightPartId.value = target.id
     await nextTick()
     await myListPager.value?.reveal(p => String(p.id) === String(target.id))
+    if (!currentMembershipContext(c) || view.value !== 'my' || myTab.value !== 'waiting') return
+    highlightPartId.value = target.id
     await nextTick()
+    if (!currentMembershipContext(c) || view.value !== 'my' || myTab.value !== 'waiting') return
     const el = document.querySelector('[data-part-id="' + target.id + '"]')
-    if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+    if (!el) {
+      highlightPartId.value = null
+      notifInviteMissing.value = { activityId: n.activity_id, error: true, notification: n }
+      return
+    }
+    el.focus({ preventScroll: true })
+    el.scrollIntoView({ behavior: 'auto', block: 'center' })
+    await readOne(n)
   } else {
-    notifInviteMissing.value = { activityId: n.activity_id, error: false }
+    notifInviteMissing.value = { activityId: n.activity_id, error: false, notification: n }
   }
 }
 // G19：通知卡片「查看活动」入口——标读后直接打开对应活动详情。
@@ -5070,10 +5802,13 @@ async function replyMessage(activityId, mid) {
 // 任务 10：改密码（POST /api/me/password；成功后当前 token 即刻失效，须重新登录）。
 async function changePassword() {
   if (pwBusy.value) return
+  if (!pwForm.value.confirmPw) { pwConfirmError.value = '请再次输入密码'; return }
+  if (pwForm.value.confirmPw !== pwForm.value.newPw) { pwConfirmError.value = '两次输入的密码不一致，请重新输入'; return }
+  pwConfirmError.value = ''
   pwBusy.value = true
   try {
     await api('/me/password', 'POST', { old_password: pwForm.value.oldPw, new_password: pwForm.value.newPw })
-    pwForm.value = { oldPw: '', newPw: '' }
+    pwForm.value = { oldPw: '', newPw: '', confirmPw: '' }
     msg.value = '密码已修改，请重新登录'
     // 任务 9：改密成功后清空密码框，再清 token。
     password.value = ''
@@ -5081,7 +5816,7 @@ async function changePassword() {
     clearAccountState(); view.value = 'hall'
   } catch (e) { msg.value = friendlyErr(e) } finally { pwBusy.value = false }
 }
-async function resetDemo() { if (!confirm('确认恢复演示数据吗？当前业务数据会被清空。')) return; await api('/demo/reset', 'POST'); msg.value = '演示数据已恢复'; loadHall() }
+async function resetDemo() { if (!await modalConfirm('确认恢复演示数据吗？当前业务数据会被清空。')) return; await api('/demo/reset', 'POST'); msg.value = '演示数据已恢复'; loadHall() }
 function restoreOrdinarySession(identity) {
   clearAccountState()
   user.value = identity
@@ -5089,7 +5824,10 @@ function restoreOrdinarySession(identity) {
   loadHall(); loadNotif()
 }
 function go(v, { load = true } = {}) {
+  picker.value = null
+  closeHallFilters(false)
   if (user.value?.restricted && !['restricted', 'recovery'].includes(v)) v = 'restricted'
+  if (v === 'recovery') recoveryStep.value = 'nav'
   navigationSeq++
   queueRefreshAt = calibratedNow()
   membershipNotice.value = null
@@ -5123,26 +5861,44 @@ function go(v, { load = true } = {}) {
 // G01：离页与账号/会话切换同步废弃读写世代，包含不经 go() 的详情/登录导航。
 watch(view, (next, previous) => {
   if (previous === 'profile' && next !== 'profile') invalidateProfile()
+  if (next !== 'hall') closeHallFilters(false)
 }, { flush: 'sync' })
-watch([() => user.value?.id, token], () => invalidateProfile(), { flush: 'sync' })
+watch([() => user.value?.id, token], () => { invalidateProfile(); closeHallFilters(false) }, { flush: 'sync' })
 watch(token, () => { clearIdentity(apiBase.value); sessionSynced.value = false; sessionSyncFailed.value = false }, { flush: 'sync' })
+watch(hallFiltersOpen, (open) => {
+  syncBodyScrollLock()
+  if (!open) { restoreHallFiltersBackground(); return }
+  nextTick(() => {
+    if (!hallFiltersOpen.value) return
+    isolateHallFiltersBackground()
+    // 实时筛选可能新挂载空状态/加载提示，打开期间也隔离这些背景节点。
+    hallFiltersObserver = new MutationObserver(() => {
+      if (hallFiltersOpen.value) isolateHallFiltersBackground()
+    })
+    hallFiltersObserver.observe(hallFiltersPanel.value.parentElement, { childList: true })
+    hallFiltersObserver.observe(hallFiltersPanel.value.closest('main'), { childList: true })
+    focusHallFilters()
+  })
+})
 // 2026-11-17：移动抽屉打开时锁定 body 滚动、挂 dialog 语义并把焦点移入首项；关闭时还原。
 watch(menuOpen, (open) => {
+  syncBodyScrollLock()
   if (open && isMobileDrawer()) {
-    document.body.style.overflow = 'hidden'
     const nav = mobileNav.value
     if (nav) { nav.setAttribute('role', 'dialog'); nav.setAttribute('aria-modal', 'true') }
     nextTick(() => {
       const el = mobileNav.value
       const first = el && el.querySelector('button')
-      if (first) first.focus()
+      // 面板此时仍在视口外；默认 focus 会横滚 overflow:hidden 的 body，
+      // 随滑入逐帧回弹。首项可见性由抽屉自身负责，不滚动背景。
+      if (first) { el.scrollTop = 0; focusDrawerItem(first) }
     })
   } else {
     const nav = mobileNav.value
     if (nav) { nav.removeAttribute('role'); nav.removeAttribute('aria-modal') }
-    if (!authModal.value.visible) document.body.style.overflow = ''
   }
 })
+watch(picker, syncBodyScrollLock)
 // 2026-11-17：登录/注册页原本走顶部提示条的结果型反馈，统一改走居中浮层。
 // 成功消息已有专用呈现，不能因退出时 user 变空而被转为过期失败浮层。
 watch([msg, view, user], () => {
@@ -5213,6 +5969,7 @@ onMounted(async () => {
   if (token.value) restoreCachedHall()
   // 2026-11-17：Esc 关闭浮层/抽屉，抽屉打开时 Tab 焦点圈定在抽屉内。
   document.addEventListener('keydown', onDocKeydown)
+  document.addEventListener('click', onNotifTypeOutsideClick, true)
   // 2026-11-21：旋到桌面宽度时收起抽屉，避免 aria-modal 残留在已隐藏的导航上。
   if (window.matchMedia) {
     drawerMq = window.matchMedia('(min-width: 641px)')
@@ -5238,6 +5995,14 @@ onMounted(async () => {
   }
 })
 onUnmounted(() => {
+  cancelMembershipNotifications()
+  ++notifReadSeq
+  if (hallFiltersOpen.value) {
+    hallFiltersOpen.value = false
+    restoreHallFiltersBackground()
+    syncBodyScrollLock()
+  }
+  clearCapRingCache()
   window.removeEventListener('online', onNetworkOnline)
   window.removeEventListener('offline', onNetworkOffline)
   window.removeEventListener('focus', checkVisibleSession)
@@ -5248,5 +6013,6 @@ onUnmounted(() => {
   if (tickTimer) clearInterval(tickTimer)
   if (drawerMq) drawerMq.removeEventListener('change', onDrawerBreakpointChange)
   document.removeEventListener('keydown', onDocKeydown)
+  document.removeEventListener('click', onNotifTypeOutsideClick, true)
 })
 </script>

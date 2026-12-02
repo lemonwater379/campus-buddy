@@ -507,6 +507,7 @@ public class BuddyService {
             String formalContent = userId == organizerId
                     ? "你已成功报名活动「" + title + "」，" + whenWhere + "。"
                     : "你已成功报名活动「" + title + "」，" + whenWhere + "。不用提前联系组织者，到时直接到活动地点集合；找不到人可查看活动详情页的组织者昵称。如有疑问，可在活动详情页留言，组织者回复后会在通知里提醒你。";
+            formalContent += "时间如有变动或取消会第一时间通知你。";
             notify(userId, activityId, null, "报名", formalContent,
                     "notify:formal:" + activityId + ":" + userId + ":" + now);
             notifyOrganizer(organizerId, userId, activityId, "报名",
@@ -536,7 +537,15 @@ public class BuddyService {
         return withdraw(participationId, userId, null, null);
     }
 
-    @Transactional
+    /**
+     * MySQL's default REPEATABLE_READ would keep the plain reads used by promote()
+     * on the snapshot created while locating activity_id, even after this method
+     * waits for the activity row lock.  A later withdrawal could therefore select
+     * the same WAITING row and recreate its unique invitation event_key.  The
+     * activity FOR UPDATE still serializes promotion; READ_COMMITTED makes the
+     * capacity and queue reads observe the commit that released that lock.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> withdraw(long participationId, long userId, Boolean confirmed, String version) {
         // 统一锁序：先无锁定位 activity_id，再锁活动、再锁参与记录；锁后再取 now。
         var before = jdbc.queryForMap("SELECT activity_id FROM participation WHERE id=?", participationId);
@@ -571,7 +580,7 @@ public class BuddyService {
                 "SELECT organizer_id, title, location, start_time, end_time FROM activity WHERE id=?", activityId);
         String title = (String) actW.get("title");
         notify(userId, activityId, null, "退出",
-                "你已退出活动「" + title + "」。",
+                "你已退出活动「" + title + "」，" + activityWhenWhere(actW) + "。",
                 "notify:withdraw:" + participationId + ":" + now);
         // 任务 2：退出也通知组织者（SDD §6.8 矩阵；之前只通知本人是漏发）。
         notifyOrganizer(((Number) actW.get("organizer_id")).longValue(), userId, activityId, "退出",
@@ -1560,28 +1569,71 @@ public class BuddyService {
                 "FROM activity_change_log WHERE activity_id=? ORDER BY id DESC", activityId);
     }
 
-    /** 阶段一 A6 / outbox：通知列表只返回已发布的通知（全量，controller 分页）。 */
+    /** 阶段一 A6 / outbox：只返回已发布通知，同一 SQL 快照读取分页行、总数与全局未读数。 */
     public Map<String, Object> listNotifications(long userId, int page, int pageSize, boolean unreadOnly) {
+        return listNotifications(userId, page, pageSize, unreadOnly, List.of());
+    }
+
+    public Map<String, Object> listNotifications(long userId, int page, int pageSize, boolean unreadOnly,
+                                                 List<String> types) {
         // G19（2026-11-21）：同时返回本条通知所关联邀请自身的状态（无 invitation_id 时为 null），
         // 前端据此按本条邀请判状态，不再误用该活动「最近一条」邀请的状态。
         String filter = unreadOnly ? "AND n.read_at IS NULL " : "";
+        String placeholders = String.join(",", Collections.nCopies(types.size(), "?"));
+        String typeFilter = types.isEmpty() ? "" : "AND type IN (" + placeholders + ") ";
+        String pageTypeFilter = types.isEmpty() ? "" : "AND n.type IN (" + placeholders + ") ";
         long offset = (long) (page - 1) * pageSize;
-        long total = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM notification n " +
-                        "WHERE n.user_id=? AND n.status='PUBLISHED' " + filter,
-                Long.class, userId);
-        List<Map<String, Object>> items = offset >= total ? List.of() : jdbc.queryForList(
-                "SELECT n.*, i.expires_at AS expires_at, i.status AS invitation_status FROM notification n " +
-                        "LEFT JOIN invitation i ON i.id=n.invitation_id " +
-                        "WHERE n.user_id=? AND n.status='PUBLISHED' " + filter +
-                        "ORDER BY n.created_at DESC, n.id DESC LIMIT ? OFFSET ?",
-                userId, pageSize, offset);
+        List<Object> params = new ArrayList<>();
+        params.add(userId);
+        params.add(userId);
+        params.addAll(types);
+        params.add(userId);
+        params.addAll(types);
+        params.add(pageSize);
+        params.add(offset);
+        // 单语句避免 outbox 在 COUNT 与列表查询之间发布新通知造成计数差异。
+        // LEFT JOIN 保证空页也有一行计数；不锁通知行或阻塞发布/已读操作。
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "WITH notification_counts AS (" +
+                        "SELECT COUNT(*) AS total, " +
+                        "COALESCE(SUM(CASE WHEN read_at IS NULL THEN 1 ELSE 0 END), 0) AS unread " +
+                        "FROM notification WHERE user_id=? AND status='PUBLISHED'" +
+                        "), filtered_counts AS (" +
+                        "SELECT COUNT(*) AS ftotal FROM notification " +
+                        "WHERE user_id=? AND status='PUBLISHED' " + typeFilter +
+                        (unreadOnly ? "AND read_at IS NULL " : "") +
+                        "), notification_page AS (" +
+                        "SELECT n.*, i.expires_at AS expires_at, i.status AS invitation_status " +
+                        "FROM notification n LEFT JOIN invitation i ON i.id=n.invitation_id " +
+                        "WHERE n.user_id=? AND n.status='PUBLISHED' " + pageTypeFilter + filter +
+                        "ORDER BY n.created_at DESC, n.id DESC LIMIT ? OFFSET ?" +
+                        ") SELECT notification_page.*, notification_counts.total AS total, " +
+                        "notification_counts.unread AS unread, filtered_counts.ftotal AS ftotal " +
+                        "FROM notification_counts CROSS JOIN filtered_counts " +
+                        "LEFT JOIN notification_page ON 1=1 " +
+                        "ORDER BY notification_page.created_at DESC, notification_page.id DESC",
+                params.toArray());
+        Map<String, Object> counts = rows.get(0);
+        long unread = ((Number) counts.get("unread")).longValue();
+        long total = unreadOnly ? unread : ((Number) counts.get("total")).longValue();
+        if (!types.isEmpty()) total = ((Number) counts.get("ftotal")).longValue();
+        List<Map<String, Object>> items = rows.stream()
+                .filter(row -> row.get("id") != null)
+                .map(row -> {
+                    Map<String, Object> item = new LinkedHashMap<>(row);
+                    item.remove("total");
+                    item.remove("unread");
+                    item.remove("ftotal");
+                    return item;
+                })
+                .toList();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("items", items);
         result.put("page", page);
         result.put("pageSize", pageSize);
         result.put("size", pageSize);
         result.put("total", total);
+        result.put("unread", unread);
         return result;
     }
 

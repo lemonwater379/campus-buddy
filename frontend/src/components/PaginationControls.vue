@@ -26,6 +26,7 @@ const props = defineProps({
   hasMore: Boolean,
   busy: Boolean,
   maxPage: Number,
+  plainLanguage: Boolean,
 })
 const emit = defineEmits(['page'])
 let seq = 0
@@ -35,9 +36,11 @@ watch(() => props.page, p => { draft.value = String(p) })
 
 const canNext = computed(() => props.page < props.pages || props.hasMore)
 const jumpLimit = computed(() => props.maxPage || props.pages)
-const statusText = computed(() => props.hasMore && !props.maxPage
-  ? `第 ${props.page} 页`
-  : `第 ${props.page} / ${Math.max(props.pages, jumpLimit.value)} 页`)
+const statusText = computed(() => props.plainLanguage
+  ? `第 ${props.page} 页，共 ${Math.max(props.pages, jumpLimit.value)} 页`
+  : props.hasMore && !props.maxPage
+    ? `第 ${props.page} 页`
+    : `第 ${props.page} / ${Math.max(props.pages, jumpLimit.value)} 页`)
 
 function go(target) { if (!props.busy && target >= 1) emit('page', target) }
 function jump() {

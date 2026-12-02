@@ -1310,16 +1310,19 @@ public class ApiV1Controller {
     public ResponseEntity<String> notifications(@RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize,
             @RequestParam(required = false) String unread,
+            @RequestParam(required = false) String type,
             @RequestHeader(value = "Authorization", required = false) String h) {
         long me = require(h);
         String unreadFilter = unread == null ? "" : unread.trim();
         boolean unreadOnly = "1".equals(unreadFilter) || "true".equalsIgnoreCase(unreadFilter);
+        Set<String> allowedTypes = Set.of("报名", "候补", "邀请", "变更", "退出", "取消", "留言");
+        List<String> types = type == null ? List.of() : Arrays.stream(type.split(","))
+                .map(String::trim).filter(allowedTypes::contains).distinct().toList();
         // 任务 4 配合（2026-11-10）：邀请通知附加 expires_at（LEFT JOIN invitation），
         // 前端倒计时优先用该字段，解析通知文案为兜底；非邀请类通知该字段为 null。
         // 阶段一：只返回已发布通知（outbox），data 额外保留 unread 字段。
         int[] pp = ApiSupport.pagination(page, pageSize);
-        Map<String, Object> data = buddy.listNotifications(me, pp[0], pp[1], unreadOnly);
-        data.put("unread", buddy.unreadCount(me));
+        Map<String, Object> data = buddy.listNotifications(me, pp[0], pp[1], unreadOnly, types);
         return support.json(support.ok(data), HttpStatus.OK);
     }
 
