@@ -1,10 +1,10 @@
 <template>
   <div v-if="state" class="organizer-roster" data-roster :data-mode="state.mode" :data-complete="complete" :aria-busy="busy">
     <div class="roster-toolbar">
-      <div class="tabs" role="tablist" aria-label="名单分类" @keydown="onKey">
+      <div class="tabs segmented-control" role="tablist" aria-label="名单分类" @keydown="onKey">
         <button v-for="type in types" :id="uid + '-tab-' + type.key" :key="type.key" type="button" role="tab" :class="{ active: state.tab === type.key }" :aria-selected="state.tab === type.key" :tabindex="state.tab === type.key ? 0 : -1" :aria-controls="uid + '-panel-' + type.key" @click="$emit('tab', type.key)">{{ type.label }}（{{ totalFor(type.key) }}{{ complete ? '' : '+' }}）</button>
       </div>
-      <button type="button" class="ghost" :disabled="anyBusy || refreshing" @click="$emit('refresh')">刷新名单</button>
+      <button type="button" class="ghost tool-button" aria-label="刷新活动报名名单" title="刷新活动报名名单" :disabled="anyBusy || refreshing" @click="$emit('refresh')"><RefreshCw aria-hidden="true" /></button>
     </div>
     <p v-if="busy" class="hint" role="status">{{ native ? '正在读取本类名单…' : '正在读取完整名单（已读 ' + state.items.length + ' 条）…' }}</p>
     <div v-if="error" class="load-error" role="alert"><p>{{ error }}；{{ native ? '当前页已保留，可重试原失败页。' : '已读名单保留，未读部分不代表无人报名。' }}</p><button type="button" class="ghost" :disabled="busy" @click="$emit('retry')">{{ native ? '重试本类名单' : '继续读取名单' }}</button></div>
@@ -41,6 +41,7 @@
 
 <script setup>
 import { computed, getCurrentInstance } from 'vue'
+import { RefreshCw } from 'lucide-vue-next'
 import PaginationControls from './PaginationControls.vue'
 const props = defineProps({ state: Object, userId: [String, Number], invitations: Array, locked: Boolean, refreshing: Boolean })
 const emit = defineEmits(['tab', 'page', 'retry', 'refresh', 'remove'])

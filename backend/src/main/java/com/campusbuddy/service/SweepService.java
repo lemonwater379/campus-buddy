@@ -74,14 +74,14 @@ public class SweepService {
         log.info("sweep invite expire: attempted={}, expired={}, skipped={}, failed={}",
                 expired.size(), expiredCount, skippedCount, expireFailed);
         // 任务 9（C 路 C1 / 序号 40+41）：报名截止收尾。生命周期推进后，对已截止且仍是
-        // OPEN/READY/RUNNING、并仍有 WAITING/INVITED 参与的活动逐条收尾（WAITING → EXPIRED；
+        // OPEN/READY/RUNNING/ENDED、并仍有 WAITING/INVITED 参与的活动逐条收尾（WAITING → EXPIRED；
         // INVITED 的 PENDING 邀请 → INVALID、参与 → EXPIRED），不发新邀请、不改活动状态。
         // 放在超时邀请逐条过期之后，保证「已到期邀请先 EXPIRED、其余再 INVALID」的次序。
         // 每条活动独立事务（closeOutActivity 带 @Transactional），单条失败只计数不阻断本轮。
         // G06（2026-11-21）：RUNNING 也纳入收尾候选，避免截止后活动被推进到 RUNNING 时队列无人清理。
         List<Long> closeoutDue = jdbc.queryForList(
                 "SELECT a.id FROM activity a " +
-                        "WHERE a.deadline <= ? AND a.status IN ('OPEN','READY','RUNNING') " +
+                        "WHERE a.deadline <= ? AND a.status IN ('OPEN','READY','RUNNING','ENDED') " +
                         "AND EXISTS (SELECT 1 FROM participation p " +
                         "WHERE p.activity_id = a.id AND p.status IN ('WAITING','INVITED')) " +
                         "ORDER BY a.deadline, a.id LIMIT 200",

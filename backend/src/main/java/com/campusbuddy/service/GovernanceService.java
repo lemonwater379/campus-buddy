@@ -22,6 +22,7 @@ import java.sql.Types;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -60,6 +61,17 @@ public class GovernanceService {
                     "FROM appeal ap JOIN app_user au ON au.id=ap.applicant_id " +
                     "JOIN governance_decision d ON d.id=ap.decision_id " +
                     "LEFT JOIN attendance_revision r ON r.id=d.attendance_revision_id";
+
+    private static final String USER_SELECT =
+            "SELECT u.id, u.account, u.nickname, u.status, u.created_at, " +
+                    "CASE WHEN ad.user_id IS NULL THEN 0 ELSE 1 END AS is_admin, " +
+                    "CASE WHEN b.user_id IS NULL THEN 0 ELSE 1 END AS banned, " +
+                    "COALESCE((SELECT ce.score_after FROM credit_entry ce WHERE ce.user_id=u.id " +
+                    "ORDER BY ce.fact_end_time DESC, ce.activity_id DESC, ce.participation_id DESC " +
+                    "LIMIT 1), 100) AS credit_score " +
+                    "FROM app_user u " +
+                    "LEFT JOIN administrator ad ON ad.user_id=u.id AND ad.enabled=1 " +
+                    "LEFT JOIN user_ban b ON b.user_id=u.id AND b.lifted_at IS NULL";
 
     private final JdbcTemplate jdbc;
     private final AuthService auth;
@@ -635,48 +647,104 @@ public class GovernanceService {
     }
 
     public List<Map<String, Object>> listUsers(String q, int limit) {
-        String sql = "SELECT u.id, u.account, u.nickname, u.status, " +
-                "CASE WHEN ad.user_id IS NULL THEN 0 ELSE 1 END AS is_admin, " +
-                "CASE WHEN b.user_id IS NULL THEN 0 ELSE 1 END AS banned, " +
-                "COALESCE((SELECT ce.score_after FROM credit_entry ce WHERE ce.user_id=u.id " +
-                "ORDER BY ce.fact_end_time DESC, ce.activity_id DESC, ce.participation_id DESC " +
-                "LIMIT 1), 100) AS credit_score " +
-                "FROM app_user u " +
-                "LEFT JOIN administrator ad ON ad.user_id=u.id AND ad.enabled=1 " +
-                "LEFT JOIN user_ban b ON b.user_id=u.id AND b.lifted_at IS NULL";
+        return listUsers(q, null, null, null, limit);
+    }
+
+    public List<Map<String, Object>> listUsers(String q, String status, Boolean banned,
+                                               Boolean isAdmin, int limit) {
+        String sql = USER_SELECT;
         List<Object> args = new ArrayList<>();
+        List<String> where = new ArrayList<>();
         if (q != null && !q.isBlank()) {
-            sql += " WHERE u.account LIKE ? OR u.nickname LIKE ?";
+            where.add("(u.account LIKE ? OR u.nickname LIKE ?)");
             String like = "%" + q.trim() + "%";
             args.add(like);
             args.add(like);
         }
+        if (status != null && !status.isBlank()) {
+            String state = status.trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("ACTIVE", "DISABLED", "BANNED").contains(state))
+                throw new ValidationException("status", "用户状态不合法");
+            if ("BANNED".equals(state)) {
+                where.add("b.user_id IS NOT NULL");
+            } else {
+                where.add("u.status=?");
+                args.add(state);
+                if ("ACTIVE".equals(state)) where.add("b.user_id IS NULL");
+            }
+        }
+        if (banned != null) where.add(banned ? "b.user_id IS NOT NULL" : "b.user_id IS NULL");
+        if (isAdmin != null) where.add(isAdmin ? "ad.user_id IS NOT NULL" : "ad.user_id IS NULL");
+        if (!where.isEmpty()) sql += " WHERE " + String.join(" AND ", where);
         sql += " ORDER BY u.id LIMIT ?";
         args.add(clampLimit(limit));
         var rows = jdbc.queryForList(sql, args.toArray());
         List<Map<String, Object>> out = new ArrayList<>(rows.size());
-        for (var row : rows) {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", row.get("id"));
-            m.put("account", row.get("account"));
-            m.put("nickname", row.get("nickname"));
-            m.put("status", row.get("status"));
-            m.put("is_admin", bool(row.get("is_admin")));
-            m.put("banned", bool(row.get("banned")));
-            m.put("credit_score", row.get("credit_score"));
-            out.add(m);
-        }
+        for (var row : rows) out.add(adminUserMap(row));
+        return out;
+    }
+
+    private Map<String, Object> adminUserMap(Map<String, Object> row) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (String key : List.of("id", "account", "nickname", "status", "credit_score"))
+            out.put(key, row.get(key));
+        out.put("created_at", iso(row.get("created_at")));
+        out.put("is_admin", bool(row.get("is_admin")));
+        out.put("banned", bool(row.get("banned")));
+        return out;
+    }
+
+    public Map<String, Object> getUserAdmin(long actorId, long userId) {
+        requireAdmin(actorId);
+        var rows = jdbc.queryForList(USER_SELECT + " WHERE u.id=?", userId);
+        if (rows.isEmpty()) throw new IllegalStateException("用户不存在");
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("user", adminUserMap(rows.get(0)));
+        out.put("organized", jdbc.queryForList(
+                "SELECT a.id,a.organizer_id,a.title,a.status,a.deadline,a.start_time,a.end_time, " +
+                        "COALESCE(d.delisted,0) AS delisted FROM activity a " +
+                        "LEFT JOIN activity_delist d ON d.activity_id=a.id " +
+                        "WHERE a.organizer_id=? ORDER BY a.start_time DESC,a.id DESC", userId));
+        out.put("participations", jdbc.queryForList(
+                "SELECT p.id,p.activity_id,p.user_id,p.status,p.joined_at,p.updated_at, " +
+                        "a.title,a.status AS activity_status,a.start_time,a.end_time " +
+                        "FROM participation p JOIN activity a ON a.id=p.activity_id " +
+                        "WHERE p.user_id=? ORDER BY p.updated_at DESC,p.id DESC", userId));
+        out.put("restrictions", jdbc.queryForList(
+                "SELECT decision_id,reason,banned_at,expires_at,lifted_at,lift_decision_id " +
+                        "FROM user_ban WHERE user_id=? ORDER BY banned_at DESC", userId));
+        logAction(actorId, "USER_DETAIL_VIEW", "USER", userId, null, "管理端账号详情查询", null);
         return out;
     }
 
     public List<Map<String, Object>> listActivitiesAdmin() {
-        var rows = jdbc.queryForList(
+        return listActivitiesAdmin(null, null);
+    }
+
+    public List<Map<String, Object>> listActivitiesAdmin(String status, Boolean delisted) {
+        String sql =
                 "SELECT a.*, u.nickname AS organizer_name, COALESCE(d.delisted, 0) AS delisted, " +
                         "d.decision_id AS delist_decision_id,g.execution_state " +
                         "FROM activity a LEFT JOIN app_user u ON u.id=a.organizer_id " +
                         "LEFT JOIN activity_delist d ON d.activity_id=a.id " +
-                        "LEFT JOIN governance_decision g ON g.id=d.decision_id " +
-                        "ORDER BY a.id DESC LIMIT 200");
+                        "LEFT JOIN governance_decision g ON g.id=d.decision_id";
+        List<String> where = new ArrayList<>();
+        List<Object> args = new ArrayList<>();
+        if (status != null && !status.isBlank()) {
+            String state = status.trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("OPEN", "READY", "RUNNING", "ENDED", "CANCELLED").contains(state))
+                throw new ValidationException("status", "活动状态不合法");
+            where.add("a.status=?");
+            args.add(state);
+        }
+        if (delisted != null) {
+            where.add("COALESCE(d.delisted,0)=?");
+            args.add(delisted ? 1 : 0);
+        }
+        if (!where.isEmpty()) sql += " WHERE " + String.join(" AND ", where);
+        sql += " ORDER BY a.id DESC LIMIT 200";
+        var rows = jdbc.queryForList(
+                sql, args.toArray());
         List<Map<String, Object>> out = new ArrayList<>(rows.size());
         for (var row : rows) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -1470,6 +1538,23 @@ public class GovernanceService {
         return complaintRow(complaintId);
     }
 
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> supplementComplaint(long applicantId, long complaintId,
+                                                   List<Long> evidenceIds) {
+        var rows = jdbc.queryForList("SELECT * FROM complaint WHERE id=? FOR UPDATE", complaintId);
+        if (rows.isEmpty() || ((Number) rows.get(0).get("applicant_id")).longValue() != applicantId)
+            throw new IllegalStateException("记录不存在");
+        if (!"PENDING".equals(rows.get(0).get("state")))
+            throw new IllegalStateException("该举报已处理，不能补充材料");
+        if (evidenceIds == null || evidenceIds.isEmpty())
+            throw new ValidationException("evidence_ids", "请选择要补充的证据文件");
+        bindEvidence(applicantId, evidenceIds, "complaint_id", complaintId);
+        jdbc.update("UPDATE complaint SET updated_at=? WHERE id=?", ts(LocalDateTime.now()), complaintId);
+        logAction(applicantId, "COMPLAINT_SUPPLEMENT", "COMPLAINT", complaintId, null,
+                "补充举报材料", json(Map.of("evidence_ids", evidenceIds)));
+        return complaintRow(complaintId);
+    }
+
     @Transactional
     public Map<String, Object> handleComplaint(long actorId, long complaintId,
                                                String outcome, String resultText) {
@@ -1494,9 +1579,18 @@ public class GovernanceService {
         String target = activityId != null
                 ? "活动「" + updated.get("activity_title") + "」"
                 : "用户「" + updated.get("subject_nickname") + "」";
-        notify(((Number) complaint.get("applicant_id")).longValue(), activityId,
+        long applicantId = ((Number) complaint.get("applicant_id")).longValue();
+        notify(applicantId, activityId,
                 "你对" + target + "的举报已处理：" + resultText,
                 "notify:complaint:" + complaintId + ":handled", decisionId);
+        if (activityId != null) {
+            Long organizerId = jdbc.queryForObject(
+                    "SELECT organizer_id FROM activity WHERE id=?", Long.class, activityId);
+            if (organizerId != null && organizerId != applicantId)
+                notify(organizerId, activityId,
+                        target + "的举报已处理：" + resultText,
+                        "notify:complaint:" + complaintId + ":handled", decisionId);
+        }
         logAction(actorId, "COMPLAINT_HANDLE", "COMPLAINT", complaintId, decisionId,
                 resultText, null);
         return updated;
@@ -1622,7 +1716,8 @@ public class GovernanceService {
             if (revRows.isEmpty())
                 throw new IllegalStateException("出勤修订记录不存在");
             Object appealUntilRaw = revRows.get(0).get("appeal_until");
-            if (appealUntilRaw != null && now.isAfter(asLocalDateTime(appealUntilRaw)))
+            if (appealUntilRaw != null && now.truncatedTo(ChronoUnit.SECONDS)
+                    .isAfter(asLocalDateTime(appealUntilRaw).truncatedTo(ChronoUnit.SECONDS)))
                 throw new IllegalStateException("申诉期已届满");
             Map<String, Object> decision = ensureAttendanceDecision(attendanceId);
             long targetDecisionId = ((Number) decision.get("id")).longValue();
@@ -1701,7 +1796,8 @@ public class GovernanceService {
 
     private void requireAppealPeriod(Map<String, Object> decision, LocalDateTime now) {
         if (decision != null && decision.get("appeal_until") != null
-                && now.isAfter(asLocalDateTime(decision.get("appeal_until"))))
+                && now.truncatedTo(ChronoUnit.SECONDS).isAfter(
+                        asLocalDateTime(decision.get("appeal_until")).truncatedTo(ChronoUnit.SECONDS)))
             throw new IllegalStateException("申诉期已届满");
     }
 

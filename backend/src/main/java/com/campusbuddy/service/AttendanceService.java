@@ -132,8 +132,7 @@ public class AttendanceService {
         String trimmed = code.trim();
         if (trimmed.isEmpty()) return false;
         long widx = windowIndex(now);
-        return sameCode(trimmed, codeFor(activityId, widx))
-                || sameCode(trimmed, codeFor(activityId, widx - 1));
+        return sameCode(trimmed, codeFor(activityId, widx));
     }
 
     /** 定长比较，避免按字节短路（MessageDigest.isEqual）。 */
@@ -142,9 +141,9 @@ public class AttendanceService {
                 b.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** 签到窗 [start-15min, min(start+30min, end))；status 必须 RUNNING。 */
+    /** 签到窗 [start-15min, min(start+30min, end))；终态活动拒绝签到。 */
     private static boolean inCheckinWindow(Map<String, Object> act, LocalDateTime now) {
-        if (!"RUNNING".equals(act.get("status"))) return false;
+        if (!Set.of("OPEN", "READY", "RUNNING").contains(act.get("status"))) return false;
         LocalDateTime start = asLocalDateTime(act.get("start_time"));
         LocalDateTime end = asLocalDateTime(act.get("end_time"));
         LocalDateTime open = start.minusMinutes(CHECKIN_OPEN_MINUTES_BEFORE);
@@ -180,10 +179,10 @@ public class AttendanceService {
     // 故显式 noRollbackFor；真正改变签到事实的写入都在成功路径。
     @Transactional(noRollbackFor = IllegalStateException.class)
     public Map<String, Object> checkin(long activityId, long userId, String code) {
-        LocalDateTime now = LocalDateTime.now();
         // 1. 锁活动行：同一活动的签到串行，签到事实唯一约束不会在并发下报错。
         var act = jdbc.queryForMap("SELECT * FROM activity WHERE id=? FOR UPDATE", activityId);
-        // 2. 已有签到事实先行返回（不校验码、不计限流；重复请求返回原签到时间）。
+        LocalDateTime now = LocalDateTime.now();
+        // 3. 已有签到事实先行返回（不校验码、不计限流；重复请求返回原签到时间）。
         var existing = jdbc.queryForList(
                 "SELECT * FROM checkin WHERE activity_id=? AND user_id=?", activityId, userId);
         if (!existing.isEmpty()) {
@@ -194,17 +193,17 @@ public class AttendanceService {
             out.put("already_checked_in", true);
             return out;
         }
-        // 3. 状态 / 窗口。
+        // 4. 状态 / 窗口。
         if (!inCheckinWindow(act, now))
             throw new IllegalStateException("当前不在签到时间内");
-        // 4. 资格：只有正式成员。
+        // 5. 资格：只有正式成员。
         var parts = jdbc.queryForList(
                 "SELECT * FROM participation WHERE activity_id=? AND user_id=? AND status='FORMAL'",
                 activityId, userId);
         if (parts.isEmpty())
             throw new IllegalStateException("只有正式成员可以签到");
         long participationId = ((Number) parts.get(0).get("id")).longValue();
-        // 5. 限流：锁定截止未到则 429。
+        // 6. 限流：锁定截止未到则 429。
         var attempts = jdbc.queryForList(
                 "SELECT * FROM checkin_attempt WHERE activity_id=? AND user_id=?", activityId, userId);
         if (!attempts.isEmpty() && attempts.get(0).get("locked_until") != null) {
@@ -218,16 +217,18 @@ public class AttendanceService {
                 throw new RateLimitException("签到尝试过于频繁，请 " + minutes + " 分钟后再试");
             }
         }
-        // 6. 错码：记一次失败后拒绝。
+        // 7. 错码：记一次失败后拒绝。
         if (!codeMatches(activityId, code, now)) {
             recordFailure(activityId, userId, now);
             throw new IllegalStateException("签到码不正确，请核对后重试");
         }
-        // 7. 正确：清零限流、写签到事实、补建出勤快照。
+        // 8. 正确：清零限流、写签到事实；活动开始前不冻结出勤快照。
         jdbc.update("DELETE FROM checkin_attempt WHERE activity_id=? AND user_id=?", activityId, userId);
         jdbc.update("INSERT INTO checkin(activity_id, user_id, participation_id, checkin_at) VALUES (?,?,?,?)",
                 activityId, userId, participationId, ts(now));
-        ensureSnapshotForActivity(act);
+        if (!now.isBefore(asLocalDateTime(act.get("start_time")))) {
+            ensureSnapshotForActivity(act);
+        }
         // 从库里读回签到时间再输出：两库对时间精度的截断不同，直接返回 now 会与
         // 重复签到（读库）返回的时间字符串不一致（SDD §6.9 要求重复请求返回原时间）。
         var stored = jdbc.queryForList(
@@ -274,6 +275,7 @@ public class AttendanceService {
     public void ensureSnapshotForActivity(Map<String, Object> act) {
         long activityId = ((Number) act.get("id")).longValue();
         LocalDateTime start = asLocalDateTime(act.get("start_time"));
+        if (LocalDateTime.now().isBefore(start)) return;
         var parts = jdbc.queryForList("SELECT * FROM participation WHERE activity_id=?", activityId);
         for (var part : parts) {
             long participationId = ((Number) part.get("id")).longValue();

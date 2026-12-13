@@ -20,7 +20,7 @@ import java.util.Map;
  * <p>
  * 背景：2026-11-18 Azure 事故——旧库缺 notification.status / notification.publish_at 两列，
  * 旧版应用带病启动、健康检查照常 ok，报名/通知接口全部 500。本检查把该失败前移到启动期：
- * 26 张业务表必须存在，4 个迁移补列必须已按定义落地，任一不符即中止启动。
+ * 所有必需业务表必须存在，4 个迁移补列必须已按定义落地，任一不符即中止启动。
  * <p>
  * 补列来源（按当前方言选用 pg / mysql 文件）：
  * <ul>
@@ -42,11 +42,11 @@ public class SchemaReadinessChecker implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(SchemaReadinessChecker.class);
 
     /**
-     * 26 张业务表，全部由启动建表脚本 schema.sql / schema-mysql.sql 创建。
+     * 必需业务表，全部由启动建表脚本 schema.sql / schema-mysql.sql 创建。
      * auth_session 由 AuthService 运行时懒初始化管理，不纳入 REQUIRED_TABLES。
      */
     private static final List<String> REQUIRED_TABLES = List.of(
-            "app_user", "activity", "participation", "invitation", "notification", "feedback",
+            "app_user", "user_admission_lock", "activity", "participation", "invitation", "notification", "feedback",
             "command_receipts", "participation_events", "checkin", "checkin_attempt", "attendance",
             "attendance_revision", "evaluation", "credit_entry", "credit_recalc_history",
             "credit_review", "administrator", "governance_decision", "user_ban", "activity_delist",
@@ -89,7 +89,7 @@ public class SchemaReadinessChecker implements ApplicationRunner {
             throw new IllegalStateException("数据库结构自检失败：共 " + problems.size()
                     + " 项缺失或不符 —— " + String.join("；", problems));
         }
-        log.info("结构自检通过（26 表 + 4 个迁移补列）");
+        log.info("结构自检通过（{} 表 + 4 个迁移补列）", REQUIRED_TABLES.size());
     }
 
     /** 当前 schema：PostgreSQL 取 current_schema()，MySQL 取 DATABASE()。 */

@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
@@ -76,6 +77,9 @@ public class CreditService {
     /** 东八区墙钟 → JDBC Timestamp，不做时区换算（与 AttendanceService.ts 同口径）。 */
     private static Timestamp ts(LocalDateTime t) { return Timestamp.valueOf(t); }
 
+    /** 信用业务时间按秒计算，避免毫秒边界造成提前结算。 */
+    private static LocalDateTime second(LocalDateTime t) { return t.truncatedTo(ChronoUnit.SECONDS); }
+
     /** 与 AttendanceService.asLocalDateTime 同实现：MySQL 驱动返回 LocalDateTime、
      *  PostgreSQL 驱动返回 Timestamp，统一归一化，只做类型转换。 */
     private static LocalDateTime asLocalDateTime(Object v) {
@@ -141,7 +145,8 @@ public class CreditService {
      * @return 是否在本轮完成结算（不满足资格返回 false，异常由调用方兜住）
      */
     public boolean settleOne(long attendanceId, LocalDateTime now) {
-        return Boolean.TRUE.equals(tx.execute(status -> settleOneInTx(attendanceId, now)));
+        LocalDateTime businessNow = second(now);
+        return Boolean.TRUE.equals(tx.execute(status -> settleOneInTx(attendanceId, businessNow)));
     }
 
     private boolean settleOneInTx(long attendanceId, LocalDateTime now) {
@@ -160,7 +165,7 @@ public class CreditService {
         var revisionRows = jdbc.queryForList("SELECT available_at,appeal_until FROM attendance_revision "
                 + "WHERE attendance_id=? AND version=? FOR UPDATE", attendanceId, att.get("version"));
         if (revisionRows.isEmpty() || revisionRows.get(0).get("appeal_until") == null
-                || !now.isAfter(asLocalDateTime(revisionRows.get(0).get("appeal_until")))) return false;
+                || !now.isAfter(second(asLocalDateTime(revisionRows.get(0).get("appeal_until"))))) return false;
         Integer settled = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM credit_entry WHERE attendance_id=?", Integer.class, attendanceId);
         if (settled != null && settled > 0) return false;
@@ -207,10 +212,16 @@ public class CreditService {
      * @return 是否有流水发生变化（无事可做返回 false）
      */
     public boolean recalcUser(long userId, Long sourceRevisionId) {
-        return Boolean.TRUE.equals(tx.execute(status -> recalcUserInTx(userId, sourceRevisionId)));
+        return recalcUser(userId, sourceRevisionId, second(LocalDateTime.now()));
     }
 
-    private boolean recalcUserInTx(long userId, Long sourceRevisionId) {
+    /** 重算重载：由扫描器传入本轮已捕获的业务时间，避免扫描过程中重新读墙钟。 */
+    public boolean recalcUser(long userId, Long sourceRevisionId, LocalDateTime businessNow) {
+        LocalDateTime truncatedNow = second(businessNow);
+        return Boolean.TRUE.equals(tx.execute(status -> recalcUserInTx(userId, sourceRevisionId, truncatedNow)));
+    }
+
+    private boolean recalcUserInTx(long userId, Long sourceRevisionId, LocalDateTime businessNow) {
         // 1. 锁用户行，与结算 / 其他重算串行。
         jdbc.queryForList("SELECT id FROM app_user WHERE id=? FOR UPDATE", userId);
         // 2. 取全部已结算流水，按事实序列重放（delta 一律按当前结论）。
@@ -224,7 +235,7 @@ public class CreditService {
                 var revisions = jdbc.queryForList("SELECT appeal_until FROM attendance_revision "
                         + "WHERE attendance_id=? AND version=?", fact.attendanceId(), fact.curVersion());
                 if (revisions.isEmpty() || revisions.get(0).get("appeal_until") == null
-                        || !LocalDateTime.now().isAfter(asLocalDateTime(revisions.get(0).get("appeal_until")))) return false;
+                        || !businessNow.isAfter(second(asLocalDateTime(revisions.get(0).get("appeal_until"))))) return false;
             }
         }
         int storedFinal = facts.get(facts.size() - 1).scoreAfter() == null
@@ -264,14 +275,13 @@ public class CreditService {
         }
         beforeSnapshot.put("entries", beforeEntries);
 
-        LocalDateTime now = LocalDateTime.now();
         List<Map<String, Object>> afterEntries = new ArrayList<>(changedIndexes.size());
         for (int idx : changedIndexes) {
             Fact f = facts.get(idx);
             int[] r = replayed.get(idx);
             jdbc.update("UPDATE credit_entry SET fact_version=?, fact_result=?, delta=?, score_before=?, " +
                             "score_after=?, updated_at=? WHERE id=?",
-                    f.curVersion(), f.curResult(), r[2], r[0], r[1], ts(now), f.entryId());
+                    f.curVersion(), f.curResult(), r[2], r[0], r[1], ts(businessNow), f.entryId());
             Map<String, Object> e = new LinkedHashMap<>();
             e.put("entry_id", f.entryId());
             e.put("attendance_id", f.attendanceId());
@@ -296,14 +306,15 @@ public class CreditService {
      * 不加 @Transactional，逐项独立事务，单条失败留给下一轮重试。
      */
     public void settleSweep(LocalDateTime now) {
+        LocalDateTime businessNow = second(now);
         // 1. 结算：定版时间 + 申诉期已届满的全体出勤。
         var settleIds = jdbc.queryForList(
                 "SELECT a.id FROM attendance a JOIN attendance_revision r ON r.attendance_id=a.id " +
                         "AND r.version=a.version WHERE a.finalized_at IS NOT NULL AND r.appeal_until < ? " +
                         "ORDER BY r.appeal_until,a.id",
-                Long.class, ts(now));
+                Long.class, ts(businessNow));
         for (Long id : settleIds) {
-            try { settleOne(id, now); } catch (Exception e) { /* 下轮重试 */ }
+            try { settleOne(id, businessNow); } catch (Exception e) { /* 下轮重试 */ }
         }
         // 2. 重算扫描：流水事实版本落后于出勤当前版本的条目，按用户分组。
         var stale = jdbc.queryForList(
@@ -326,7 +337,7 @@ public class CreditService {
                                 "AND version=(SELECT version FROM attendance WHERE id=?)",
                         Long.class, attendanceId, attendanceId);
                 Long revId = rev.isEmpty() ? null : rev.get(0);
-                recalcUser(userId, revId);
+                recalcUser(userId, revId, businessNow);
             } catch (Exception e) { /* 下轮重试 */ }
         }
         // 3. 审查扫描：近 30 日核实缺席按用户分组，≥3 条落一条待审查记录。
@@ -337,7 +348,7 @@ public class CreditService {
                         "WHERE att.result='ABSENT_VERIFIED' AND att.finalized_at IS NOT NULL " +
                         "AND act.end_time >= ? " +
                         "ORDER BY att.user_id, act.end_time, att.activity_id, att.participation_id",
-                ts(now.minusDays(REVIEW_DAYS)));
+                        ts(businessNow.minusDays(REVIEW_DAYS)));
         // 按 (user_id, end_time, activity_id, participation_id) 排序后 Java 分组。
         Map<Long, List<Map<String, Object>>> groups = new LinkedHashMap<>();
         for (var row : absRows) {
@@ -381,6 +392,17 @@ public class CreditService {
                         "WHERE r.attendance_id = ? AND a.state = 'PENDING'",
                 Integer.class, attendanceId);
         return n != null && n > 0;
+    }
+
+    /** 当前仍待结算的出勤事实数（按当前事实版本判断，不受分页、定版或申诉状态影响）。 */
+    public int pendingCount(long userId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM attendance a " +
+                        "WHERE a.user_id=? AND NOT EXISTS (" +
+                        "SELECT 1 FROM credit_entry e WHERE e.attendance_id=a.id " +
+                        "AND e.fact_version=a.version)",
+                Integer.class, userId);
+        return count == null ? 0 : count;
     }
 
     /** 当前信用分：序列序最后一条的 score_after；无流水为初始 100。 */

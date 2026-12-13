@@ -14,6 +14,12 @@ CREATE TABLE IF NOT EXISTS app_user (
     created_at    TIMESTAMP NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS user_admission_lock (
+    user_id BIGINT NOT NULL PRIMARY KEY,
+    CONSTRAINT fk_user_admission_lock_user_id FOREIGN KEY (user_id)
+        REFERENCES app_user(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS activity (
     id           BIGSERIAL PRIMARY KEY,
     organizer_id BIGINT NOT NULL REFERENCES app_user(id),

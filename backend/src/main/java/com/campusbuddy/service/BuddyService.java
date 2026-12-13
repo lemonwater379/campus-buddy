@@ -19,7 +19,7 @@ import java.util.*;
 
 /**
  * 核心业务：报名 / 退出 / 递补确认 / 超时顺延，全部在事务内完成。
- * 并发控制：先 SELECT ... FOR UPDATE 锁定活动行，串行化同一活动的容量核算，
+ * 并发控制：报名与接受先共享锁用户并独占报名互斥行，再 SELECT ... FOR UPDATE 锁定活动行，串行化容量核算，
  * 等价于 SRS 要求的行锁；邀请终态用 WHERE status='PENDING' 条件更新，
  * 影响行数 != 1 即说明已被另一方抢先处理。
  * 有效占用 = 正式人数 + 未过期待确认邀请数，必须 <= capacity。
@@ -27,6 +27,7 @@ import java.util.*;
 @Service
 public class BuddyService {
     private final JdbcTemplate jdbc;
+    private final ConflictSnapshotToken conflictTokens = new ConflictSnapshotToken();
     private final int inviteTtlSeconds;
     /** 任务 8（2026-11-08 补丁）：递补邀请只在白天时段发出，默认 8:00–22:00（服务器时间 Asia/Shanghai），
      *  可配：app.invite-day-start-hour / app.invite-day-end-hour。 */
@@ -378,7 +379,12 @@ public class BuddyService {
     private List<Map<String, Object>> findTimeConflicts(long userId, long activityId,
                                                         LocalDateTime start, LocalDateTime end) {
         return jdbc.queryForList(
-                "SELECT a.id AS activity_id, a.title, a.start_time, a.end_time " +
+                "SELECT a.id AS activity_id, a.title, a.start_time, a.end_time, " +
+                        "a.status AS activity_status, a.updated_at AS activity_updated_at, " +
+                        "p.id AS participation_id, p.status AS participation_status, p.joined_at, " +
+                        "p.updated_at AS participation_updated_at, " +
+                        "(SELECT MAX(c.id) FROM activity_change_log c WHERE c.activity_id=a.id) AS activity_change_id, " +
+                        "(SELECT MAX(e.id) FROM participation_events e WHERE e.participation_id=p.id) AS participation_event_id " +
                         "FROM participation p JOIN activity a ON a.id=p.activity_id " +
                         "WHERE p.user_id=? AND p.status='FORMAL' AND p.activity_id<>? " +
                         "AND a.status NOT IN ('CANCELLED','ENDED') " +
@@ -387,13 +393,27 @@ public class BuddyService {
                 userId, activityId, ts(end), ts(start));
     }
 
-    /** confirmConflict=false 时检查时间冲突；有冲突抛 ConflictException（HTTP 409）。
-     *  时间字段给 ISO 字符串，与详情接口口径一致。 */
-    private void checkTimeConflict(long userId, long activityId,
-                                   LocalDateTime start, LocalDateTime end, boolean confirmConflict) {
-        if (confirmConflict) return;
-        var conflicts = findTimeConflicts(userId, activityId, start, end);
+    private void checkTimeConflict(long userId, Map<String, Object> activity, String operation,
+                                   long operationId, boolean confirmConflict, String suppliedToken,
+                                   List<Map<String, Object>> participationSnapshot) {
+        long activityId = ((Number) activity.get("id")).longValue();
+        var conflicts = findTimeConflicts(userId, activityId,
+                asLocalDateTime(activity.get("start_time")), asLocalDateTime(activity.get("end_time")));
         if (conflicts.isEmpty()) return;
+        List<Map<String, Object>> snapshot = new ArrayList<>();
+        snapshot.add(Map.of("schema", "conflict-v1", "user_id", userId,
+                "operation", operation, "operation_id", operationId));
+        snapshot.add(activity);
+        Map<String, Object> version = new LinkedHashMap<>();
+        version.put("activity_change_id", jdbc.queryForObject(
+                "SELECT MAX(id) FROM activity_change_log WHERE activity_id=?", Long.class, activityId));
+        version.put("participation_event_id", jdbc.queryForObject(
+                "SELECT MAX(id) FROM participation_events WHERE activity_id=? AND user_id=?", Long.class, activityId, userId));
+        snapshot.add(version);
+        snapshot.addAll(participationSnapshot);
+        snapshot.addAll(conflicts);
+        String currentToken = conflictTokens.sign(snapshot);
+        if (confirmConflict && conflictTokens.matches(currentToken, suppliedToken)) return;
         List<Map<String, Object>> data = new ArrayList<>();
         for (var row : conflicts) {
             Map<String, Object> c = new LinkedHashMap<>();
@@ -403,10 +423,19 @@ public class BuddyService {
             c.put("end_time", asLocalDateTime(row.get("end_time")).toString());
             data.add(c);
         }
-        throw new ConflictException("报名时间与已有活动冲突", Map.of("conflicts", data));
+        throw new ConflictException("报名时间与已有活动冲突", Map.of(
+                "conflicts", data, "conflictToken", currentToken, "confirm_required", true));
     }
 
-    @Transactional
+    private void lockUserAdmission(long userId) {
+        jdbc.queryForMap("SELECT id FROM app_user WHERE id=? FOR SHARE", userId);
+        jdbc.update(mysql
+                ? "INSERT INTO user_admission_lock(user_id) VALUES (?) ON DUPLICATE KEY UPDATE user_id=user_id"
+                : "INSERT INTO user_admission_lock(user_id) VALUES (?) ON CONFLICT (user_id) DO UPDATE SET user_id=EXCLUDED.user_id",
+                userId);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> signup(long activityId, long userId, boolean confirmConflict) {
         return signup(activityId, userId, confirmConflict, false);
     }
@@ -417,10 +446,16 @@ public class BuddyService {
      * 已有有效参与（FORMAL/WAITING/INVITED）的幂等早返回不受门禁影响；
      * 确认时仍写 CONDITIONS_CONFIRMED 留痕（detail 含确认时刻）。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> signup(long activityId, long userId, boolean confirmConflict,
                                       boolean conditionsConfirmed) {
-        // P417：先锁活动，再以锁后的服务器时间完成全部边界判断；不能使用锁前读取的 now。
+        return signup(activityId, userId, confirmConflict, conditionsConfirmed, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> signup(long activityId, long userId, boolean confirmConflict,
+                                      boolean conditionsConfirmed, String conflictToken) {
+        lockUserAdmission(userId);
         var act = jdbc.queryForMap("SELECT * FROM activity WHERE id=? FOR UPDATE", activityId);
         LocalDateTime now = nowSeconds();
         // P419：清理同一活动已到期的待确认邀请，再计算有效占用与本人申请状态。
@@ -471,9 +506,7 @@ public class BuddyService {
         String status = (!hasQueue && occupied < capacity) ? "FORMAL" : "WAITING";
         // 阶段一 B-CEM-04：将成为正式成员时才检查时间冲突（候补不占时间，不拦）。
         if (status.equals("FORMAL")) {
-            checkTimeConflict(userId, activityId,
-                    asLocalDateTime(act.get("start_time")), asLocalDateTime(act.get("end_time")),
-                    confirmConflict);
+            checkTimeConflict(userId, act, "SIGNUP", activityId, confirmConflict, conflictToken, existing);
         }
         if (existing.isEmpty()) {
             jdbc.update("INSERT INTO participation(activity_id, user_id, status, queued_at, joined_at, updated_at) " +
@@ -740,7 +773,13 @@ public class BuddyService {
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Map<String, Object> respondInvitation(long invitationId, long userId,
                                                  boolean accept, boolean confirmConflict) {
-        // 遵循全局锁序：activity → participation → invitation。
+        return respondInvitation(invitationId, userId, accept, confirmConflict, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String, Object> respondInvitation(long invitationId, long userId,
+                                                 boolean accept, boolean confirmConflict, String conflictToken) {
+        if (accept) lockUserAdmission(userId);
         // 无锁读取 participation_id 和 activity_id 仅用于定位待加锁的行，
         // 后续业务判断以锁后读数为准。
         var inv0 = jdbc.queryForMap("SELECT participation_id FROM invitation WHERE id=?", invitationId);
@@ -796,9 +835,8 @@ public class BuddyService {
             }
             // 阶段一 B-CEM-04：接受递补将转为正式成员，同样检测时间冲突；
             // 冲突时抛 409，邀请保持 PENDING（事务回滚，不落任何变更）。
-            checkTimeConflict(userId, activityId,
-                    asLocalDateTime(act.get("start_time")), asLocalDateTime(act.get("end_time")),
-                    confirmConflict);
+            checkTimeConflict(userId, act, "ACCEPT", invitationId, confirmConflict, conflictToken,
+                    List.of(part, inv));
             int changed = jdbc.update(
                     "UPDATE invitation SET status='ACCEPTED', responded_at=? WHERE id=? AND status='PENDING'",
                     ts(now), invitationId);
@@ -871,14 +909,13 @@ public class BuddyService {
     }
 
     /** 截止收尾不推进活动生命周期；活动已开始/结束时也可清理错过扫描的队列。
-     *  G06（2026-11-21）：守卫口径仅拒绝 ENDED/CANCELLED，OPEN/READY/RUNNING 均可收尾，
-     *  避免活动在截止后被推进到 RUNNING 时，WAITING/INVITED 队列永远清不掉。 */
+     *  已结束活动仍须清理错过扫描的 WAITING/INVITED；取消或未截止的活动不处理。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> closeOutActivity(long activityId, LocalDateTime scanTime) {
         var acts = jdbc.queryForList("SELECT status, deadline FROM activity WHERE id=? FOR UPDATE", activityId);
         // 扫描时间只用于调用方选取候选；以实际取得活动锁后的时间为准。
         LocalDateTime now = nowSeconds();
-        if (acts.isEmpty() || Set.of("ENDED", "CANCELLED").contains(acts.get(0).get("status"))
+        if (acts.isEmpty() || "CANCELLED".equals(acts.get(0).get("status"))
                 || now.isBefore(asLocalDateTime(acts.get(0).get("deadline"))))
             return Map.of("waitingClosed", 0, "invitedClosed", 0);
 
@@ -1250,8 +1287,10 @@ public class BuddyService {
     private List<Map<String, Object>> queryMessages(long activityId, Long senderId) {
         String title = jdbc.queryForObject("SELECT title FROM activity WHERE id=?", String.class, activityId);
         String prefix = "留言（" + title + "）：";
+        // 通知可删除（2026-12-12）：留言行同时是留言本体，删通知只把 status 改 DELETED
+        // 隐藏通知视图，留言串（名单留言/本人留言/回复）必须保留，故此处放行 DELETED。
         String sql = "SELECT n.*, u.nickname AS sender_nickname FROM notification n JOIN app_user u ON u.id=n.sender_id " +
-                "WHERE n.activity_id=? AND n.type='留言' AND n.status='PUBLISHED' AND n.event_key NOT LIKE 'msg-reply:%' ";
+                "WHERE n.activity_id=? AND n.type='留言' AND n.status IN ('PUBLISHED','DELETED') AND n.event_key NOT LIKE 'msg-reply:%' ";
         var rows = senderId == null
                 ? jdbc.queryForList(sql + "ORDER BY n.created_at, n.id", activityId)
                 : jdbc.queryForList(sql + "AND n.sender_id=? ORDER BY n.created_at, n.id", activityId, senderId);
@@ -1262,7 +1301,7 @@ public class BuddyService {
             }
             long mid = ((Number) row.get("id")).longValue();
             var replies = jdbc.queryForList(
-                    "SELECT content, created_at FROM notification WHERE event_key LIKE ? AND status='PUBLISHED' " +
+                    "SELECT content, created_at FROM notification WHERE event_key LIKE ? AND status IN ('PUBLISHED','DELETED') " +
                             "ORDER BY id LIMIT 1",
                     "msg-reply:" + mid + ":%");
             if (!replies.isEmpty()) {
@@ -1289,7 +1328,7 @@ public class BuddyService {
         if (!Objects.equals(((Number) act.get("organizer_id")).longValue(), organizerId))
             throw new IllegalStateException("只有组织者可以回复留言");
         var msg = jdbc.queryForMap(
-                "SELECT * FROM notification WHERE id=? AND activity_id=? AND type='留言' AND status='PUBLISHED'",
+                "SELECT * FROM notification WHERE id=? AND activity_id=? AND type='留言' AND status IN ('PUBLISHED','DELETED')",
                 messageId, activityId);
         if (((String) msg.get("event_key")).startsWith("msg-reply:"))
             throw new IllegalStateException("不能回复一条回复");
@@ -1396,6 +1435,8 @@ public class BuddyService {
             return out;
         }
         out.putAll(detail(activityId, userId));
+        var removal = myRemoval(activityId, userId);
+        if (removal != null) out.put("my_removal", removal);
         // 组织者可见名单与候补队列；其他人只能看到人数
         if (Objects.equals(((Number) act.get("organizer_id")).longValue(), userId.longValue())) {
             out.put("roster", jdbc.queryForList(
@@ -1451,13 +1492,36 @@ public class BuddyService {
      *  MEMBER_REMOVED 为最近且其后无 MEMBER_REMOVAL_LIFTED（限制解除标记）/ 无新的 SIGNUP_* 事件时，限制生效。
      *  普通 withdraw/abandon 只写 WITHDRAW/ABANDON 事件、不写 MEMBER_REMOVED，故不受影响。 */
     private void checkRemovedRestriction(long activityId, long userId) {
+        if (removedRestrictionActive(activityId, userId))
+            throw new CodedException("MEMBER_REMOVED_RESTRICTED", "你已被组织者移出该活动，限制未解除前不能重新报名");
+    }
+
+    private boolean removedRestrictionActive(long activityId, long userId) {
         var rows = jdbc.queryForList(
                 "SELECT event_type FROM participation_events WHERE activity_id=? AND user_id=? " +
                         "AND event_type IN ('MEMBER_REMOVED','MEMBER_REMOVAL_LIFTED','SIGNUP_FORMAL','SIGNUP_WAITING') " +
                         "ORDER BY id DESC LIMIT 1", activityId, userId);
-        if (rows.isEmpty()) return;
-        if ("MEMBER_REMOVED".equals(rows.get(0).get("event_type")))
-            throw new CodedException("MEMBER_REMOVED_RESTRICTED", "你已被组织者移出该活动，限制未解除前不能重新报名");
+        return !rows.isEmpty() && "MEMBER_REMOVED".equals(rows.get(0).get("event_type"));
+    }
+
+    private Map<String, Object> myRemoval(long activityId, long userId) {
+        var rows = jdbc.queryForList(
+                "SELECT d.id AS decision_id, d.reason, d.decided_at, d.available_at, d.appeal_until, " +
+                        "ap.id AS appeal_id, ap.state AS appeal_status " +
+                        "FROM governance_decision d LEFT JOIN appeal ap ON ap.decision_id=d.id AND ap.applicant_id=? " +
+                        "WHERE d.activity_id=? AND d.subject_user_id=? AND d.decision_type='REMOVAL' " +
+                        "ORDER BY d.id DESC, ap.id DESC LIMIT 1", userId, activityId, userId);
+        if (rows.isEmpty()) return null;
+        Map<String, Object> removal = new LinkedHashMap<>(rows.get(0));
+        for (String field : List.of("decided_at", "available_at", "appeal_until")) {
+            Object value = removal.get(field);
+            removal.put(field, value == null ? null : asLocalDateTime(value).toString());
+        }
+        Object until = rows.get(0).get("appeal_until");
+        removal.put("restricted", removedRestrictionActive(activityId, userId));
+        removal.put("can_appeal", !"PENDING".equals(removal.get("appeal_status"))
+                && (until == null || !nowSeconds().isAfter(asLocalDateTime(until).withNano(0))));
+        return removal;
     }
 
     /** DG-BE-05（2026-11-21）：移出治理决定留痕。decision_type='REMOVAL' 已同步放宽 schema 双份
@@ -1502,7 +1566,7 @@ public class BuddyService {
                                             long targetUserId, String reason) {
         // E2-8：遵循 activity → participation 锁序，先锁活动行，再锁参与行。
         var act = jdbc.queryForMap(
-                "SELECT organizer_id, title FROM activity WHERE id=? FOR UPDATE", activityId);
+                "SELECT organizer_id, title, status, start_time FROM activity WHERE id=? FOR UPDATE", activityId);
         if (!Objects.equals(((Number) act.get("organizer_id")).longValue(), organizerId))
             throw new IllegalStateException("只有组织者可以移出成员");
         if (reason == null || reason.isBlank())
@@ -1521,6 +1585,9 @@ public class BuddyService {
         long pid = ((Number) part.get("id")).longValue();
         String st = (String) part.get("status");
         LocalDateTime now = nowSeconds();
+        if (!Set.of("OPEN", "READY").contains(act.get("status"))
+                || !now.isBefore(asLocalDateTime(act.get("start_time"))))
+            throw new IllegalStateException("活动已开始或不可操作，不能移出成员");
         if (st.equals("INVITED")) {
             jdbc.update("UPDATE invitation SET status='INVALID' WHERE participation_id=? AND status='PENDING'", pid);
         }
@@ -1661,5 +1728,49 @@ public class BuddyService {
                 ts(LocalDateTime.now()), notificationId, userId);
         if (changed == 0) throw new IllegalStateException("通知不存在");
         return Map.of("id", notificationId, "read", true);
+    }
+
+    /** 通知可删除（2026-12-12 用户要求）：软删 status PUBLISHED -> DELETED。
+     *  选软删不硬删：保留 (user_id,event_key) 去重墓碑，事件重放不会复活已删通知；
+     *  OutboxPublisher 只发布 PENDING，不会把 DELETED 改回；列表/未读/已读均只认
+     *  PUBLISHED，删除后 total 与 unread 自动一致；留言行是留言本体，queryMessages
+     *  放行 DELETED 保留留言串。治理决定/审计在独立表，不受影响。
+     *  只能删自己的已发布通知；他人/不存在/本人未发布统一「通知不存在」，不泄露存在性
+     *  （与标已读同口径）。重复删本人已删行幂等成功（already_deleted=true）。 */
+    @Transactional
+    public Map<String, Object> deleteNotification(long userId, long notificationId) {
+        int changed = jdbc.update(
+                "UPDATE notification SET status='DELETED' " +
+                        "WHERE id=? AND user_id=? AND status='PUBLISHED'",
+                notificationId, userId);
+        boolean alreadyDeleted = false;
+        if (changed == 0) {
+            Integer own = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM notification WHERE id=? AND user_id=? AND status='DELETED'",
+                    Integer.class, notificationId, userId);
+            if (own == null || own == 0) throw new IllegalStateException("通知不存在");
+            alreadyDeleted = true;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", notificationId);
+        out.put("deleted", true);
+        out.put("already_deleted", alreadyDeleted);
+        out.put("unread", unreadCount(userId));
+        return out;
+    }
+
+    /** 批量清空：只清本人已发布且已读的通知，绝不误删未读（未读须逐条显式删）。
+     *  重复调用 deleted=0，天然幂等。 */
+    @Transactional
+    public Map<String, Object> clearReadNotifications(long userId) {
+        int deleted = jdbc.update(
+                "UPDATE notification SET status='DELETED' " +
+                        "WHERE user_id=? AND status='PUBLISHED' AND read_at IS NOT NULL",
+                userId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("deleted", deleted);
+        out.put("scope", "read");
+        out.put("unread", unreadCount(userId));
+        return out;
     }
 }

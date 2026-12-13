@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Answers;
 import org.mockito.MockedStatic;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.EmptyResultDataAccessException;
@@ -79,6 +80,7 @@ class BuddyServiceSignupTest {
         assertEquals(status, result.get("my_status"));
         assertEquals(501L, result.get("participation_id"));
         assertEquals(0, f.writes.size());
+        assertEquals(1, f.mutexWrites.size());
         assertEquals(0, f.conflictQueries);
         if ("INVITED".equals(status)) assertEquals(801L, result.get("invitation_id"));
     }
@@ -88,7 +90,9 @@ class BuddyServiceSignupTest {
         formal(signup());
         assertEquals(1L, f.writeCount("INSERT INTO participation("));
         assertEquals(2L, f.writeCount("INSERT INTO notification("));
-        assertTrue(f.queries.get(0).sql.contains("FOR UPDATE"));
+        admissionOrder();
+        assertEquals("INSERT INTO user_admission_lock(user_id) VALUES (?) " +
+                "ON CONFLICT (user_id) DO UPDATE SET user_id=EXCLUDED.user_id", f.mutexWrites.get(0).sql);
         assertEquals(1, f.conflictQueries);
         assertTrue(f.writes.stream().filter(c -> c.sql.startsWith("INSERT INTO notification("))
                 .allMatch(c -> c.args[4].toString().contains("TEST activity") && c.args[4].toString().contains("TEST location")));
@@ -202,8 +206,16 @@ class BuddyServiceSignupTest {
     }
     @Test @DisplayName("TC-W32 effective reservations fill capacity")
     void TC_W32() { f.reservedBase = 2; waiting(signup(), 1); }
-    @Test @DisplayName("TC-W33 time conflict explicitly confirmed")
-    void TC_W33() { f.conflicts = List.of(f.conflict()); formal(signup(true, false)); assertEquals(0, f.conflictQueries); }
+    @Test @DisplayName("TC-W33 time conflict explicitly confirmed with current snapshot")
+    void TC_W33() {
+        f.conflicts = List.of(f.conflict());
+        ConflictException conflict = assertThrows(ConflictException.class, () -> signup(true, false));
+        assertTrue(f.writes.isEmpty());
+        Map<?, ?> data = (Map<?, ?>) conflict.data();
+        assertEquals(true, data.get("confirm_required"));
+        formal(service.signup(100L, 200L, true, false, data.get("conflictToken").toString()));
+        assertEquals(2, f.conflictQueries);
+    }
     @Test @DisplayName("TC-W34 removal restriction lifted")
     void TC_W34() { f.removalEvent = "MEMBER_REMOVAL_LIFTED"; formal(signup()); }
     @Test @DisplayName("TC-W35 formal signup notice promises change or cancellation updates")
@@ -242,10 +254,87 @@ class BuddyServiceSignupTest {
         assertEquals(1L, f.writeCount("INSERT INTO notification("));
     }
 
+    @Test
+    void mysqlSignupAcquiresAdmissionMutexWithAtomicUpsert() throws Exception {
+        f = new Fixture("MySQL");
+        service = new BuddyService(f.jdbc, 120, 8, 22);
+        formal(signup());
+        admissionOrder();
+        assertEquals("INSERT INTO user_admission_lock(user_id) VALUES (?) " +
+                "ON DUPLICATE KEY UPDATE user_id=user_id", f.mutexWrites.get(0).sql);
+    }
+
+    @Test
+    void acceptAcquiresAdmissionMutexBeforeActivityAndConflictDecisions() {
+        f.existing("INVITED");
+        f.reservedBase = 1;
+        f.conflicts = List.of(f.conflict());
+        assertThrows(ConflictException.class, () -> service.respondInvitation(801L, 200L, true, false));
+        admissionOrder();
+        assertEquals(1, f.conflictQueries);
+        assertTrue(f.writes.isEmpty());
+        assertEquals("INVITED", f.own.get("status"));
+    }
+
+    @Test
+    void rejectDoesNotAcquireAdmissionMutex() {
+        f.existing("INVITED");
+        f.invitationStatus = "INVALID";
+        assertThrows(IllegalStateException.class, () -> service.respondInvitation(801L, 200L, false, false));
+        assertEquals("SELECT participation_id FROM invitation WHERE id=?", f.queries.get(0).sql);
+        assertTrue(f.mutexWrites.isEmpty());
+        assertTrue(f.queries.stream().noneMatch(call -> call.sql.startsWith("SELECT id FROM app_user")));
+        assertTrue(f.writes.isEmpty());
+    }
+
+    @Test
+    void signupMutexFailurePropagatesBeforeActivityReads() {
+        f.failWritePrefix = "INSERT INTO user_admission_lock(";
+        f.writeFailure = new CannotAcquireLockException("TEST mutex lock failed");
+        assertSame(f.writeFailure, assertThrows(CannotAcquireLockException.class, this::signup));
+        assertEquals(1, f.mutexWrites.size());
+        assertEquals(1, f.queries.size());
+        assertEquals("SELECT id FROM app_user WHERE id=? FOR SHARE", f.queries.get(0).sql);
+        assertTrue(f.writes.isEmpty());
+    }
+
+    @Test
+    void acceptMutexFailurePropagatesBeforeLocatorReads() {
+        f.failWritePrefix = "INSERT INTO user_admission_lock(";
+        f.writeFailure = new CannotAcquireLockException("TEST mutex lock failed");
+        assertSame(f.writeFailure, assertThrows(CannotAcquireLockException.class,
+                () -> service.respondInvitation(801L, 200L, true, false)));
+        assertEquals(1, f.mutexWrites.size());
+        assertEquals(1, f.queries.size());
+        assertEquals("SELECT id FROM app_user WHERE id=? FOR SHARE", f.queries.get(0).sql);
+        assertTrue(f.writes.isEmpty());
+    }
+
+    private void admissionOrder() {
+        assertEquals("SELECT id FROM app_user WHERE id=? FOR SHARE", f.calls.get(0).sql);
+        assertArrayEquals(new Object[]{200L}, f.calls.get(0).args);
+        assertEquals(1, f.mutexWrites.size());
+        Call mutex = f.mutexWrites.get(0);
+        assertSame(mutex, f.calls.get(1));
+        assertArrayEquals(new Object[]{200L}, mutex.args);
+        int activityLock = f.calls.stream().map(Call::sql).toList()
+                .indexOf("SELECT * FROM activity WHERE id=? FOR UPDATE");
+        assertTrue(activityLock > 1);
+        for (int callIndex = 0; callIndex < f.calls.size(); callIndex++) {
+            String sql = f.calls.get(callIndex).sql;
+            if (sql.startsWith("SELECT COUNT(*) FROM participation")
+                    || sql.startsWith("SELECT COUNT(*) FROM invitation")
+                    || sql.startsWith("SELECT a.id AS activity_id")) assertTrue(callIndex > activityLock, sql);
+        }
+        assertTrue(f.queries.stream().noneMatch(call -> call.sql.equals("SELECT id FROM app_user WHERE id=? FOR UPDATE")));
+    }
+
     @Test @DisplayName("TC-E01 missing activity propagates EmptyResultDataAccessException")
     void TC_E01() {
         f.queryFailure = new EmptyResultDataAccessException(1);
+        f.failQueryPrefix = "SELECT * FROM activity WHERE id=? FOR UPDATE";
         assertSame(f.queryFailure, assertThrows(EmptyResultDataAccessException.class, this::signup));
+        assertEquals(1, f.mutexWrites.size());
         assertTrue(f.writes.isEmpty());
     }
     @Test @DisplayName("TC-E02 ConflictException carries normalized conflict data")
@@ -268,6 +357,7 @@ class BuddyServiceSignupTest {
         f.queryFailure = new DataAccessResourceFailureException("TEST database unavailable");
         assertSame(f.queryFailure, assertThrows(DataAccessResourceFailureException.class, this::signup));
         assertEquals(1, f.queries.size()); assertTrue(f.writes.isEmpty());
+        assertTrue(f.mutexWrites.isEmpty());
     }
     @Test @DisplayName("TC-E05 participation insert failure stops events and notifications")
     void TC_E05() {
@@ -304,16 +394,22 @@ class BuddyServiceSignupTest {
         final LocalDateTime now = LocalDateTime.now().withNano(0);
         final Map<String, Object> act = new LinkedHashMap<>();
         Map<String, Object> own;
+        final List<Call> calls = new ArrayList<>();
         final List<Call> queries = new ArrayList<>();
         final List<Call> writes = new ArrayList<>();
+        final List<Call> mutexWrites = new ArrayList<>();
         final JdbcTemplate jdbc;
         int formalBase, waitingBase, reservedBase, expiredCount, conflictQueries, promoteQueries, fullActivityReads;
         boolean omitRank, failDetail, failExpiry;
-        String removalEvent, failWritePrefix;
+        String removalEvent, failWritePrefix, failQueryPrefix;
+        String invitationStatus = "PENDING";
         RuntimeException queryFailure, writeFailure;
         List<Map<String, Object>> conflicts = List.of();
 
         Fixture() throws Exception {
+            this("PostgreSQL");
+        }
+        Fixture(String databaseProduct) throws Exception {
             act.put("id", 100L); act.put("status", "OPEN"); act.put("capacity", 2);
             act.put("deadline", now.plusDays(1)); act.put("start_time", now.plusDays(2));
             act.put("end_time", now.plusDays(2).plusHours(2)); act.put("organizer_id", 300L);
@@ -324,7 +420,7 @@ class BuddyServiceSignupTest {
             DatabaseMetaData metadata = mock(DatabaseMetaData.class);
             when(dataSource.getConnection()).thenReturn(connection);
             when(connection.getMetaData()).thenReturn(metadata);
-            when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(metadata.getDatabaseProductName()).thenReturn(databaseProduct);
             jdbc = mock(JdbcTemplate.class, inv -> {
                 if ("getDataSource".equals(inv.getMethod().getName())) return dataSource;
                 Object[] raw = inv.getRawArguments();
@@ -352,9 +448,14 @@ class BuddyServiceSignupTest {
         long events(String type) { return writes.stream().filter(c -> c.sql.startsWith("INSERT INTO participation_events(") && type.equals(c.args[3])).count(); }
         Call event(String type) { return writes.stream().filter(c -> c.sql.startsWith("INSERT INTO participation_events(") && type.equals(c.args[3])).findFirst().orElseThrow(); }
         Object dispatch(String method, String sql, Object[] args) {
+            Call call = new Call(sql, args.clone());
+            calls.add(call);
             if (method.equals("update")) {
-                writes.add(new Call(sql, args.clone()));
+                boolean mutexWrite = sql.startsWith("INSERT INTO user_admission_lock(");
+                if (mutexWrite) mutexWrites.add(call);
+                else writes.add(call);
                 if (failWritePrefix != null && sql.startsWith(failWritePrefix)) throw writeFailure;
+                if (mutexWrite) return 1;
                 if (sql.startsWith("INSERT INTO participation(")) {
                     existing((String) args[2]); own.put("queued_at", args[3]); own.put("joined_at", args[4]); own.put("updated_at", args[5]);
                 } else if (sql.startsWith("UPDATE participation SET status=?")) {
@@ -362,9 +463,16 @@ class BuddyServiceSignupTest {
                 }
                 return 1;
             }
-            queries.add(new Call(sql, args.clone()));
-            if (queryFailure != null && sql.startsWith("SELECT * FROM activity")) throw queryFailure;
+            queries.add(call);
+            if (queryFailure != null && (failQueryPrefix != null ? sql.startsWith(failQueryPrefix)
+                    : sql.startsWith("SELECT * FROM activity")
+                    || sql.startsWith("SELECT id FROM app_user WHERE id=? FOR SHARE"))) throw queryFailure;
             if (method.equals("queryForMap")) {
+                if (sql.equals("SELECT id FROM app_user WHERE id=? FOR SHARE")) return Map.of("id", args[0]);
+                if (sql.equals("SELECT participation_id FROM invitation WHERE id=?")) return Map.of("participation_id", 501L);
+                if (sql.equals("SELECT * FROM invitation WHERE id=? FOR UPDATE"))
+                    return Map.of("id", 801L, "participation_id", 501L, "status", invitationStatus,
+                            "expires_at", now.plusHours(1));
                 if (sql.startsWith("SELECT activity_id FROM participation WHERE id=?"))
                     return Map.of("activity_id", 100L);
                 if (sql.startsWith("SELECT * FROM participation WHERE id=? FOR UPDATE"))
@@ -408,6 +516,9 @@ class BuddyServiceSignupTest {
                             ? List.of(Map.of("id", 801L, "expires_at", now.plusHours(1))) : List.of();
             }
             if (method.equals("queryForObject")) {
+                if (sql.startsWith("SELECT MAX(id) FROM invitation WHERE participation_id=?")) return 801L;
+                if (sql.startsWith("SELECT MAX(id) FROM activity_change_log")) return null;
+                if (sql.startsWith("SELECT MAX(id) FROM participation_events")) return null;
                 if (sql.startsWith("SELECT COUNT(*) FROM participation") && sql.contains("status='FORMAL'")) return count("FORMAL", formalBase);
                 if (sql.startsWith("SELECT COUNT(*) FROM participation") && sql.contains("status='WAITING'")) return count("WAITING", waitingBase);
                 if (sql.startsWith("SELECT COUNT(*) FROM invitation")) return reservedBase;

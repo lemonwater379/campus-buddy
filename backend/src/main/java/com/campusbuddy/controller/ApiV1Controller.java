@@ -342,7 +342,8 @@ public class ApiV1Controller {
     }
 
     private static List<Long> evidenceIdsOf(Map<String, Object> body) {
-        Object value = body == null ? null : body.get("evidenceIds");
+        Object value = body == null ? null : body.get("evidence_ids");
+        if (value == null && body != null) value = body.get("evidenceIds");
         if (value == null) return null;
         if (!(value instanceof List<?> list)) {
             throw new ValidationException("evidenceIds", "证据格式不正确");
@@ -617,6 +618,7 @@ public class ApiV1Controller {
         int[] pp = ApiSupport.pagination(page, pageSize);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("score", credit.currentScore(me));
+        data.put("pendingCount", credit.pendingCount(me));
         data.put("entries", ApiSupport.page(rows, pp[0], pp[1]));
         return support.json(support.ok(data), HttpStatus.OK);
     }
@@ -638,6 +640,7 @@ public class ApiV1Controller {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize,
+            @RequestParam(required = false) String order,
             @RequestHeader(value = "Authorization", required = false) String h) {
         Long me = auth.userId(h);
         // 停用账号只读大厅时也不再带上本人状态，避免旧 token 在只读路径上仍被当作有效身份。
@@ -664,14 +667,22 @@ public class ApiV1Controller {
                 throw new ValidationException("category", "类别不合法");
             fromWhere += "AND a.category = ? "; args.add(category);
         }
+        if (order != null && !order.isBlank() && !"preview".equals(order))
+            throw new ValidationException("order", "排序方式不合法");
         int[] pp = ApiSupport.pagination(page, pageSize);
         long offset = (long) (pp[0] - 1) * pp[1];
         Object[] filterArgs = args.toArray();
         long total = jdbc.queryForObject("SELECT COUNT(*) " + fromWhere, Long.class, filterArgs);
+        // 匿名预览（order=preview）：未结束活动优先、已结束靠后，组内仍按开始时间/编号升序；
+        // 默认大厅保持 DEF-002 全局开始时间顺序不变。
+        String orderBy = "preview".equals(order)
+                ? "ORDER BY CASE WHEN a.status='ENDED' OR a.end_time <= ? THEN 1 ELSE 0 END, a.start_time, a.id "
+                : "ORDER BY a.start_time, a.id ";
         String sql = "SELECT a.*, u.nickname AS organizer_name, " + COUNT_COLUMNS +
-                fromWhere + "ORDER BY a.start_time, a.id LIMIT " + pp[1] + " OFFSET " + offset;
+                fromWhere + orderBy + "LIMIT " + pp[1] + " OFFSET " + offset;
         List<Object> listArgs = new ArrayList<>(List.of(Timestamp.valueOf(LocalDateTime.now())));
         listArgs.addAll(args);
+        if ("preview".equals(order)) listArgs.add(Timestamp.valueOf(LocalDateTime.now()));
         var rows = jdbc.queryForList(sql, listArgs.toArray());
         if (me != null && !rows.isEmpty()) {
             List<Object> statusArgs = new ArrayList<>(rows.size() + 1);
@@ -1114,11 +1125,12 @@ public class ApiV1Controller {
         long me = require(h);
         boolean confirm = flag(body, "confirmConflict");
         boolean conditionsConfirmed = flag(body, "conditions_confirmed");
+        String conflictToken = body != null && body.get("conflictToken") instanceof String token ? token : null;
         String bodyJson = support.toJson(body == null ? Map.of() : body);
         return idempotent(req, me, "POST /api/v1/activities/{id}/signup", bodyJson, () -> {
             // 阶段四 CEM-09：下架活动不可报名（大厅已隐藏，直连详情页也拦住）。
             if (governance.isDelisted(id)) throw new IllegalStateException("活动已下架，无法报名");
-            return support.json(support.ok(buddy.signup(id, me, confirm, conditionsConfirmed)), HttpStatus.OK);
+            return support.json(support.ok(buddy.signup(id, me, confirm, conditionsConfirmed, conflictToken)), HttpStatus.OK);
         });
     }
 
@@ -1164,9 +1176,10 @@ public class ApiV1Controller {
             HttpServletRequest req) {
         long me = require(h);
         boolean confirm = flag(body, "confirmConflict");
+        String conflictToken = body != null && body.get("conflictToken") instanceof String token ? token : null;
         String bodyJson = support.toJson(body == null ? Map.of() : body);
         return idempotent(req, me, "POST /api/v1/invitations/{id}/accept", bodyJson, () -> {
-            var result = buddy.respondInvitation(id, me, true, confirm);
+            var result = buddy.respondInvitation(id, me, true, confirm, conflictToken);
             return respondResult(result);
         });
     }
@@ -1347,6 +1360,27 @@ public class ApiV1Controller {
         });
     }
 
+    /** 通知可删除（2026-12-12）：删本人已发布通知（软删）；他人/不存在统一 400「通知不存在」。 */
+    @DeleteMapping("/notifications/{id}")
+    public ResponseEntity<String> deleteNotification(@PathVariable long id,
+            @RequestHeader(value = "Authorization", required = false) String h,
+            HttpServletRequest req) {
+        long me = require(h);
+        // 请求哈希带 id：同幂等键删不同通知判冲突，不静默回放首条结果。
+        return idempotent(req, me, "DELETE /api/v1/notifications/{id}", "{\"id\":" + id + "}",
+                () -> support.json(support.ok(buddy.deleteNotification(me, id)), HttpStatus.OK));
+    }
+
+    /** 批量清空：只清本人已读通知，不误删未读。 */
+    @DeleteMapping("/notifications")
+    public ResponseEntity<String> clearReadNotifications(
+            @RequestHeader(value = "Authorization", required = false) String h,
+            HttpServletRequest req) {
+        long me = require(h);
+        return idempotent(req, me, "DELETE /api/v1/notifications", "{}",
+                () -> support.json(support.ok(buddy.clearReadNotifications(me)), HttpStatus.OK));
+    }
+
     // ---- 阶段四 CEM-09：用户侧治理（举报 / 申诉 / 账号找回） ----
 
     @PostMapping("/complaints")
@@ -1368,6 +1402,18 @@ public class ApiV1Controller {
         long me = require(h);
         return support.json(support.ok(pageGovernance(
                 governance.listComplaints(me, null, 500), page, pageSize)), HttpStatus.OK);
+    }
+
+    @PutMapping("/complaints/{id}")
+    public ResponseEntity<String> supplementComplaint(@PathVariable long id,
+            @RequestBody(required = false) Map<String, Object> body,
+            @RequestHeader(value = "Authorization", required = false) String h,
+            HttpServletRequest req) {
+        long me = require(h);
+        String bodyJson = support.toJson(body == null ? Map.of() : body);
+        return idempotent(req, me, "PUT /api/v1/complaints/{id}", bodyJson, () ->
+                support.json(support.ok(strIds(governance.supplementComplaint(me, id,
+                        evidenceIdsOf(body)), GOVERNANCE_ID_KEYS)), HttpStatus.OK));
     }
 
     @GetMapping("/complaints/{id}")
@@ -1486,12 +1532,22 @@ public class ApiV1Controller {
 
     @GetMapping("/admin/users")
     public ResponseEntity<String> adminUsers(@RequestParam(required = false) String q,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Boolean banned,
+            @RequestParam(value = "is_admin", required = false) Boolean isAdmin,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize,
             @RequestHeader(value = "Authorization", required = false) String h) {
         requireAdmin(h);
         return support.json(support.ok(pageGovernance(
-                governance.listUsers(q, 500), page, pageSize)), HttpStatus.OK);
+                governance.listUsers(q, status, banned, isAdmin, 500), page, pageSize)), HttpStatus.OK);
+    }
+
+    @GetMapping("/admin/users/{id}")
+    public ResponseEntity<String> adminUserDetail(@PathVariable long id,
+            @RequestHeader(value = "Authorization", required = false) String h) {
+        long me = requireAdmin(h);
+        return support.json(support.ok(governance.getUserAdmin(me, id)), HttpStatus.OK);
     }
 
     @GetMapping("/admin/users/{id}/ban-impact")
@@ -1550,10 +1606,12 @@ public class ApiV1Controller {
     @GetMapping("/admin/activities")
     public ResponseEntity<String> adminActivities(@RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Boolean delisted,
             @RequestHeader(value = "Authorization", required = false) String h) {
         requireAdmin(h);
         return support.json(support.ok(pageGovernance(
-                governance.listActivitiesAdmin(), page, pageSize)), HttpStatus.OK);
+                governance.listActivitiesAdmin(status, delisted), page, pageSize)), HttpStatus.OK);
     }
 
     @PostMapping("/admin/activities/{id}/delist")
