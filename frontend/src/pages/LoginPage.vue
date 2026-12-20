@@ -29,15 +29,14 @@
         <p class="hint demo-login-note">以下是课程演示账号，仅用于试看，不是注册入口。</p>
         <select id="quick-account" v-model="quickAccount" aria-label="演示账号选择">
           <option value="">请选择账号</option>
-          <option value="organizer">组织者</option>
-          <option value="admin">管理员</option>
-          <option value="demo01">同学1</option>
-          <option value="demo02">同学2</option>
-          <option value="demo03">同学3</option>
-          <option value="demo04">同学4</option>
-          <option value="demo05">同学5（桌游候补）</option>
-          <option value="pptdemoA">演示成员A</option>
-          <option value="pptdemoB">演示成员B</option>
+          <option value="rec1216_org">录制·组织者 rec1216_org</option>
+          <option value="rec1216_a">录制·甲 rec1216_a</option>
+          <option value="rec1216_b">录制·乙 rec1216_b</option>
+          <option value="rec1216_c">录制·丙 rec1216_c</option>
+          <option value="rec1216_d">录制·丁 rec1216_d</option>
+          <option value="rec1216_restricted">录制·受限 rec1216_restricted</option>
+          <option value="admin">录制·管理员 admin</option>
+          <option value="admin2">录制·第二管理员 admin2</option>
         </select>
         <button type="button" class="ghost" @click="quick(quickAccount)">以该身份进入（演示）</button>
         <p class="hint">可一键进入演示账号，无需输入密码。</p>
@@ -54,13 +53,16 @@
       <aside class="card login-hall-aside" aria-labelledby="login-hall-title">
         <h3 id="login-hall-title">当前大厅活动</h3>
         <p class="meta login-sub">先睹为快：以下是大厅活动一览，登录后可查看详情、报名参加</p>
+        <label class="login-preview-filter" for="login-preview-search">搜索
+          <input id="login-preview-search" v-model="loginPreviewQuery" placeholder="搜索活动，如：答辩" aria-label="搜索活动" />
+        </label>
         <label class="login-preview-filter" for="login-preview-category">类别
           <select id="login-preview-category" v-model="loginPreviewCategory" aria-label="预览活动类别">
             <option value="">全部类别</option><option v-for="c in activityCategories" :key="c">{{ c }}</option>
           </select>
         </label>
         <div class="login-hall-summary">
-          <PagedList name="login-preview" label="大厅活动预览" :items="loginHall" :page-size="10" :page-info="listPageInfo['login-preview']" :request="api" :path="'/activities?order=preview&' + pageQuerySize(10)" :session="token" :reset-key="listEpoch.login" :scroll-on-page="false" @rendered="resetLoginPreviewScroll" :map-items="rows => hallOrder(rows.filter(a => a.status !== 'CANCELLED' && !hallStaleEnded(a)))" v-slot="{ pageItems }">
+          <PagedList name="login-preview" label="大厅活动预览" :items="loginHall" :page-size="10" :page-info="listPageInfo['login-preview']" :request="api" :path="loginPreviewPath" :session="token" :reset-key="listEpoch.login" :scroll-on-page="false" @rendered="resetLoginPreviewScroll" :map-items="rows => hallOrder(rows.filter(a => a.status !== 'CANCELLED' && !hallStaleEnded(a)))" v-slot="{ pageItems }">
           <div ref="loginPreviewItems" class="login-preview-items">
           <article v-for="a in filterLoginPreview(pageItems)" :key="'login-hall-' + a.id" class="login-preview-item">
             <img class="login-preview-cover" :class="{ 'sys-img': isSystemImage(coverImg(a)) }" :src="coverImg(a)" alt="" loading="lazy" />
@@ -83,8 +85,8 @@ import PagedList from '../components/PagedList.vue'
 const {
   account, activityCategories, api, apiBase, campusLabel, coverImg, darkMode, deadlinePassed, filterLoginPreview, fmtWeekdayHM,
   go, goAuth, hallOrder, hallStaleEnded, heroCanvas, isCapacitor, isFull, isSystemImage, listEpoch, listPageInfo, login,
-  loginBusy, loginErrors, loginHall, loginPreviewCategory, loginPreviewEmptyText, loginPreviewItems,
-  pageQuerySize, password, quick, quickAccount, resetLoginPreviewScroll, saveApiBase, showPwdLogin, token,
+  loginBusy, loginErrors, loginHall, loginPreviewQuery, loginPreviewCategory, loginPreviewPath, loginPreviewEmptyText, loginPreviewItems,
+  password, quick, quickAccount, resetLoginPreviewScroll, saveApiBase, showPwdLogin, token,
   user, view,
 } = usePageContext('LoginPage')
 </script>

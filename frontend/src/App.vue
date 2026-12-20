@@ -183,6 +183,18 @@ const passwordPolicy = ref({ minLength: 8, maxLength: 20 })
 const passwordPolicyText = computed(() => `${passwordPolicy.value.minLength}–${passwordPolicy.value.maxLength} 位，含字母与数字`)
 // 详情页从哪来（大厅 / 我的活动），返回时回到原地（2026-11-10 详情独立页）。
 const detailFrom = ref('hall')
+// 2026-12-17 活动详情直达链接：?activity=<id>（查询参数兼容现有单页与静态托管）。
+// 普通账号打开直达详情；受限账号打开同一链接带回受限页（保留参数作尝试证据）；
+// 未登录打开先登录，登录后自动进详情（受限则进受限页）。
+function activityIdFromUrl() {
+  const id = Number(new URLSearchParams(location.search).get('activity'))
+  return Number.isInteger(id) && id > 0 ? id : null
+}
+function syncActivityUrl(id) {
+  const url = new URL(location.href)
+  if (id) url.searchParams.set('activity', String(id)); else url.searchParams.delete('activity')
+  history.replaceState(null, '', url)
+}
 const menuOpen = ref(false)
 const hallFiltersOpen = ref(false)
 const hallFiltersBtn = ref(null), hallFiltersPanel = ref(null)
@@ -253,7 +265,17 @@ const withdrawNoticeBusy = computed(() => resignupBusy.value || signupPending.va
 // 2026-11-20 任务 2：「还有名额」开关（纯前端过滤，默认关）。
 const onlyHasSeats = ref(false)
 const publishBusy = ref(false)
-const token = ref(localStorage.getItem('token') || '')
+// 2026-12-16 多窗口多账号：token 存 sessionStorage 按窗口/标签隔离（刷新保留、关窗清除），
+  // 单个浏览器多开窗口可各登一个账号。旧版 localStorage token 首次加载时迁移并删除，
+  // 已登录窗口刷新不掉线，之后新开窗口不再继承。
+  const token = ref((() => {
+    try {
+      let t = sessionStorage.getItem('token') || ''
+      const legacy = localStorage.getItem('token')
+      if (legacy) { localStorage.removeItem('token'); if (!t) { t = legacy; sessionStorage.setItem('token', t) } }
+      return t
+    } catch (_) { return '' }
+  })())
 const user = ref(token.value ? (readIdentity(localStorage.getItem('apiBase') || '') || { id: null, nickname: '已登录用户', account: '' }) : null)
 const sessionSynced = ref(false), sessionSyncFailed = ref(false)
 const sessionExpiredNotice = ref('')
@@ -429,19 +451,31 @@ const hallFilterActiveCount = computed(() => [dateFilter.value, timeSlot.value, 
 // 任务 2（2026-11-11）：登录页侧栏的大厅摘要（公开接口，未登录也能看）。
 const loginHall = ref([])
 const activityCategories = ['羽毛球', '桌游', '学习组', '其他']
+const loginPreviewQuery = ref('')
 const loginPreviewCategory = ref('')
-// 仅过滤当前已展示的预览页，不扩大未登录数据范围，也不请求详情。
+const loginPreviewPath = computed(() => {
+  let path = '/activities?order=preview'
+  const keyword = loginPreviewQuery.value.trim()
+  if (keyword) path += '&q=' + encodeURIComponent(keyword)
+  if (loginPreviewCategory.value) path += '&category=' + encodeURIComponent(loginPreviewCategory.value)
+  return path + '&' + pageQuerySize(10).toString()
+})
+let loginHallReadSeq = 0, loginPreviewSearchTimer = null
+const loginPreviewLoading = ref(false)
 function filterLoginPreview(items) {
   return loginPreviewCategory.value ? items.filter(a => a.category === loginPreviewCategory.value) : items
 }
 // 修复项 5（2026-11-22）：侧栏预览的空态/失败态只影响呈现，不改数据与接口。
 const loginHallError = ref(false)
 const loginPreviewItems = ref(null)
-const loginPreviewEmptyText = computed(() => loginHallError.value
-  ? '大厅活动暂时无法读取，登录后可在大厅查看。'
-  : (listPageInfo.value['login-preview']
-    ? (loginPreviewCategory.value ? `当前预览页筛选（「${loginPreviewCategory.value}」分类）下暂无活动，换个条件或翻页试试` : '大厅暂无活动，登录后可稍后再来看看。')
-    : '正在读取大厅活动…'))
+const loginPreviewEmptyText = computed(() => {
+  if (loginHallError.value) return '大厅活动暂时无法读取，登录后可在大厅查看。'
+  if (loginPreviewLoading.value || !listPageInfo.value['login-preview']) return '正在读取大厅活动…'
+  const keyword = loginPreviewQuery.value.trim()
+  if (keyword) return `没有找到含「${keyword}」的活动，换个关键词试试`
+  if (loginPreviewCategory.value) return `当前筛选（「${loginPreviewCategory.value}」分类）下暂无活动，换个条件试试`
+  return '大厅暂无活动，登录后可稍后再来看看。'
+})
 // 翻页后把侧栏内部列表回到顶部；页面本身不因分页控件而跳动（scroll-on-page=false）。
 function resetLoginPreviewScroll() {
   if (loginPreviewItems.value) loginPreviewItems.value.scrollTop = 0
@@ -1943,10 +1977,10 @@ function firstHallGuideSeenKey(accountName) {
 }
 function showPendingFirstHallGuide(sessionUser) {
   let pending
-  try { pending = JSON.parse(localStorage.getItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY) || 'null') } catch (_) { pending = null }
+  try { pending = JSON.parse(sessionStorage.getItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY) || 'null') } catch (_) { pending = null }
   const accountName = String(sessionUser?.account || '').trim()
   if (!pending || !accountName || pending.account !== accountName) return
-  localStorage.removeItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY)
+  sessionStorage.removeItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY); localStorage.removeItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY)
   if (!localStorage.getItem(firstHallGuideSeenKey(accountName))) firstHallGuideVisible.value = true
 }
 function dismissFirstHallGuide() {
@@ -1968,7 +2002,7 @@ async function login() {
   try {
     const j = await api('/login', 'POST', { account: account.value, password: password.value })
     firstHallGuideVisible.value = false
-    token.value = j.token; localStorage.setItem('token', j.token); user.value = j.user; showMsg('登录成功')
+    token.value = j.token; sessionStorage.setItem('token', j.token); localStorage.removeItem('token'); user.value = j.user; showMsg('登录成功')
     sessionSynced.value = true; sessionSyncFailed.value = false
     saveIdentity(apiBase.value, j.user)
     loginHint.value = false
@@ -1987,8 +2021,11 @@ async function login() {
     // 2026-11-17：有来源（authReturn）时回来源；详情先刷新再展示。
     const ret = authReturn.value
     authReturn.value = null
+    const deepLinkId = activityIdFromUrl()
     if (ret && ret.view === 'detail' && ret.id != null) {
       await openDetail(ret.id)
+    } else if (deepLinkId != null) {
+      await openDetail(deepLinkId)
     } else if (ret && ret.view) {
       view.value = ret.view
     } else {
@@ -2013,7 +2050,10 @@ async function login() {
 async function quick(a) {
   // 任务 19：演示账号默认不选；未选时给出提示，不发起登录。
   if (!a) { msg.value = '请先选择一个演示账号'; return }
-  account.value = a; password.value = 'Dazi@2026!'; await login()
+  account.value = a
+  // 2026-12-15 用户令：答辩/录制演示账号一键进入（一次性演示账号）。
+  password.value = '' /* 演示账号密码不入仓 */
+  await login()
 }
 // G01：个人资料完整入口。进入页面时重新读取 /me，避免资料页展示旧的联系方式。
 
@@ -2031,7 +2071,7 @@ async function register() {
   try {
     // 昵称留空时取账号前 30 个 Unicode 字符（按字符计，非字节计）。
     await api('/register', 'POST', { account: account.value, password: password.value, nickname: nickname.value || [...account.value].slice(0, 30).join('') })
-    localStorage.setItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY, JSON.stringify({ account: String(account.value).trim() }))
+    sessionStorage.setItem(NEW_ACCOUNT_HALL_GUIDE_PENDING_KEY, JSON.stringify({ account: String(account.value).trim() }))
     await login()
     // 任务 5：login() 会把提示写成「登录成功」；注册路径须保留「注册成功」。
     // 任务 18：注册成功横幅同样 5 秒后自动消失。
@@ -2132,7 +2172,8 @@ async function logout() {
   sessionExpiredNotice.value = ''
   const previousToken = token.value
   if (isAuthSuccessMsg(msg.value)) msg.value = ''
-  token.value = ''; localStorage.removeItem('token'); user.value = null; clearAccountState(); view.value = 'hall'
+  token.value = ''; sessionStorage.removeItem('token'); localStorage.removeItem('token'); user.value = null; clearAccountState(); view.value = 'hall'
+  syncActivityUrl(null)
   clearIdentity(apiBase.value); sessionSynced.value = false; sessionSyncFailed.value = false; hallCached.value = false
   // 任务 9：退出时清空密码框。
   password.value = ''
@@ -2364,7 +2405,7 @@ function expireSession(requestToken, reason = '') {
   // 先使旧提示的计时器失效，再关确认框；onClose 不得覆盖失效提示。
   ++msgSeq
   closeAuthModal()
-  token.value = ''; localStorage.removeItem('token'); user.value = null
+  token.value = ''; sessionStorage.removeItem('token'); localStorage.removeItem('token'); user.value = null
   clearAccountState(); clearIdentity(apiBase.value)
   sessionSynced.value = false; sessionSyncFailed.value = false; hallCached.value = false
   password.value = ''; loginHint.value = false; authReturn.value = ret; view.value = 'hall'
@@ -2448,6 +2489,9 @@ async function loadHall() {
   hallPage.value = 0; hallHasMore.value = false; hallMoreBusy.value = false
   try {
     const params = pageQuery()
+    // 2026-12-15 大厅空白修复：未结束优先（order=preview），否则旧已结束活动
+    // 按开始时间升序填满第一页、前端折叠/隐藏后卡片区整片空白。
+    params.set('order', 'preview')
     // 保留标题/介绍/条件的本地搜索；服务端 q 仅查标题，不能先裁掉其他命中。
     if (cat) params.set('category', cat)
     const j = await api('/activities?' + params.toString())
@@ -2478,6 +2522,7 @@ async function loadMoreHall() {
   hallMoreBusy.value = true; hallMoreError.value = ''
   try {
     const next = hallPage.value + 1, params = pageQuery(next)
+    params.set('order', 'preview')
     if (cat) params.set('category', cat)
     const j = await api('/activities?' + params.toString())
     if (!currentHallRead(seq, cat, session)) return false
@@ -2520,20 +2565,37 @@ watch([q, view], () => {
     void ensureHallFullyLoaded()
   }, 300)
 })
+watch([loginPreviewQuery, loginPreviewCategory], () => {
+  ++loginHallReadSeq
+  loginPreviewLoading.value = true
+  if (loginPreviewSearchTimer) clearTimeout(loginPreviewSearchTimer)
+  loginPreviewSearchTimer = setTimeout(() => {
+    loginPreviewSearchTimer = null
+    void loadLoginHall()
+  }, 300)
+}, { flush: 'sync' })
 // 任务 2（2026-11-11）：登录页的大厅摘要。走公开 GET /activities（无需 token），
 // 过滤规则与大厅视图一致（默认不列已取消活动），只存列表供登录页显示数量与名称。
 async function loadLoginHall() {
+  const seq = ++loginHallReadSeq, path = loginPreviewPath.value
   listEpoch.value.login++
   loginHallError.value = false
   try {
     // 修复项 5（2026-11-22）：侧栏空间有限，首批请求页大小与侧栏每页 10 条对齐；
     // 沿用站内分类名单口径，不改接口契约与服务端分页。
-    const p = pageQuerySize(10)
-    const j = await api('/activities?order=preview&' + p.toString())
+    const j = await api(path)
+    if (seq !== loginHallReadSeq || path !== loginPreviewPath.value) return
     loginHall.value = hallOrder(rememberListPage('login-preview', j, 10).filter(a => a.status !== 'CANCELLED' && !hallStaleEnded(a)))
-  } catch (_) { loginHall.value = []; loginHallError.value = true }
+  } catch (_) {
+    if (seq !== loginHallReadSeq || path !== loginPreviewPath.value) return
+    loginHall.value = []; loginHallError.value = true
+  } finally {
+    if (seq === loginHallReadSeq && path === loginPreviewPath.value) loginPreviewLoading.value = false
+  }
 }
 async function openDetail(id) {
+  // 受限账号直达/站内打开详情一律带回受限页（保留 ?activity= 参数作尝试证据）。
+  if (user.value?.restricted) { syncActivityUrl(id); view.value = 'restricted'; return }
   navigationSeq++
   queueRefreshAt = calibratedNow()
   detailReadError.value = ''; membershipNotice.value = null
@@ -2578,6 +2640,7 @@ async function openDetail(id) {
     // 详情是独立页（2026-11-10）：切过去并回到页顶，不再在列表里原地展开、
     // 不再跳到列表最上方——之前 scrollIntoView 就是用户说的“跳到第一个”。
     view.value = 'detail'
+    syncActivityUrl(id)
     await nextTick()
     if (d.my_status === 'EXPIRED' && d.participation_id && !d.result_note) void loadPartHistory()
     window.scrollTo(0, 0)
@@ -3291,7 +3354,8 @@ async function submitAttendanceAppeal(d) {
 // ===== 阶段四 CEM-09：账号恢复（未登录可用，查询凭据持久化到 localStorage 'cb_recovery'） =====
 function loadRecoveryMine() {
   try {
-    const raw = localStorage.getItem('cb_recovery')
+    let raw = sessionStorage.getItem('cb_recovery')
+    if (!raw) { raw = localStorage.getItem('cb_recovery'); if (raw) { sessionStorage.setItem('cb_recovery', raw); localStorage.removeItem('cb_recovery') } }
     const o = raw ? JSON.parse(raw) : null
     if (!o || typeof o !== 'object' || o.id === undefined || o.id === null) return null
     return { id: o.id, query_token: o.query_token || '' }
@@ -3299,8 +3363,8 @@ function loadRecoveryMine() {
 }
 function saveRecoveryMine(v) {
   try {
-    if (v && v.id !== undefined && v.id !== null) localStorage.setItem('cb_recovery', JSON.stringify({ id: v.id, query_token: v.query_token || '' }))
-    else localStorage.removeItem('cb_recovery')
+    if (v && v.id !== undefined && v.id !== null) sessionStorage.setItem('cb_recovery', JSON.stringify({ id: v.id, query_token: v.query_token || '' }))
+    else { sessionStorage.removeItem('cb_recovery'); localStorage.removeItem('cb_recovery') }
   } catch (_) { /* localStorage 不可用时仅保留内存状态 */ }
 }
 function syncRecoveryQuery() {
@@ -3369,7 +3433,7 @@ async function useResetCredential() {
     saveRecoveryMine(null)
     account.value = (recoveryForm.value.account || '').trim()
     password.value = ''
-    token.value = ''; localStorage.removeItem('token'); user.value = null; clearAccountState()
+    token.value = ''; sessionStorage.removeItem('token'); localStorage.removeItem('token'); user.value = null; clearAccountState()
     view.value = 'hall'
     showMsg('密码已重置，请用新密码登录')
   } catch (e) { showMsg(friendlyErr(e)) } finally { resetBusy.value = false }
@@ -3835,7 +3899,7 @@ async function changePassword() {
     msg.value = '密码已修改，请重新登录'
     // 任务 9：改密成功后清空密码框，再清 token。
     password.value = ''
-    token.value = ''; localStorage.removeItem('token'); user.value = null
+    token.value = ''; sessionStorage.removeItem('token'); localStorage.removeItem('token'); user.value = null
     clearAccountState(); view.value = 'hall'
   } catch (e) { msg.value = friendlyErr(e) } finally { pwBusy.value = false }
 }
@@ -3850,6 +3914,8 @@ function go(v, { load = true } = {}) {
   picker.value = null
   closeHallFilters(false)
   if (user.value?.restricted && !['restricted', 'recovery'].includes(v)) v = 'restricted'
+  // 离开详情清直达参数；受限/恢复页保留参数，显示尝试打开的活动链接。
+  if (!['detail', 'restricted', 'recovery'].includes(v)) syncActivityUrl(null)
   if (v === 'recovery') recoveryStep.value = 'nav'
   navigationSeq++
   queueRefreshAt = calibratedNow()
@@ -4017,11 +4083,16 @@ onMounted(async () => {
     demoMode.value = true; localStorage.setItem('demoMode', '1')
   }
   // 未登录只见登录页，不拉大厅数据；带 token 才恢复登录并拉大厅（2026-11-10）。
+  const deepLinkId = activityIdFromUrl()
   if (token.value) {
     // 任务 3：刷新页面带 token 恢复登录时，未读数也要立即是当前账号的，
     // 不能等到手动点「通知」才刷。
     await syncSession()
+    // 直达链接：普通账号自动进详情；受限账号 syncSession 已带回受限页，不打开详情。
+    if (deepLinkId != null && user.value && !user.value.restricted) await openDetail(deepLinkId)
   } else {
+    // 未登录带直达链接：登录后回详情（受限账号登录后进受限页）。
+    if (deepLinkId != null) authReturn.value = { view: 'detail', id: deepLinkId }
     // 任务 2：未登录时只拉公开大厅数据，供登录页底部摘要显示。
     loadLoginHall()
   }
@@ -4029,6 +4100,8 @@ onMounted(async () => {
 onUnmounted(() => {
   cancelMembershipNotifications()
   ++notifReadSeq
+  ++loginHallReadSeq
+  if (loginPreviewSearchTimer) clearTimeout(loginPreviewSearchTimer)
   if (hallFiltersOpen.value) {
     hallFiltersOpen.value = false
     restoreHallFiltersBackground()
@@ -4060,8 +4133,8 @@ const {
 providePageContext('LoginPage', {
   account, activityCategories, api, apiBase, campusLabel, coverImg, darkMode, deadlinePassed, filterLoginPreview, fmtWeekdayHM,
   go, goAuth, hallOrder, hallStaleEnded, heroCanvas, isCapacitor, isFull, isSystemImage, listEpoch, listPageInfo, login,
-  loginBusy, loginErrors, loginHall, loginPreviewCategory, loginPreviewEmptyText, loginPreviewItems,
-  pageQuerySize, password, quick, quickAccount, resetLoginPreviewScroll, saveApiBase, showPwdLogin, token,
+  loginBusy, loginErrors, loginHall, loginPreviewQuery, loginPreviewCategory, loginPreviewPath, loginPreviewEmptyText, loginPreviewItems,
+  password, quick, quickAccount, resetLoginPreviewScroll, saveApiBase, showPwdLogin, token,
   user, view,
 })
 providePageContext('RegisterPage', {

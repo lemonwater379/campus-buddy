@@ -381,7 +381,6 @@
           <p class="hint detail-sub-context">{{ detail.title }} <span class="activity-no">#{{ detail.activity_id || detail.id }}</span></p>
         </div>
         <div v-if="user && !detail.roster" id="report-box" class="report-box">
-          <template>
             <h4>举报</h4>
             <p class="hint">当前举报对象：<b>{{ complaintTarget === 'organizer' ? ('组织者「' + (detail.organizer_name || '') + '」') : ('活动「' + detail.title + '」') }}</b></p>
             <p>
@@ -397,7 +396,6 @@
             <button class="primary" :disabled="complaintBusy" @click="submitComplaint">{{ complaintBusy ? '提交中…' : '提交举报' }}</button>
             <p class="hint">举报内容仅管理员可见，请勿在公共留言中填写联系方式。</p>
             <button class="ghost" @click="closeSub">返回活动详情</button>
-          </template>
         </div>
       </div>
     </section>

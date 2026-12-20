@@ -1550,11 +1550,17 @@ body.dark .signup-result-value { color: var(--brand-hi); }
   .login-main { grid-column: 1; }
   .login-hall-aside {
     grid-column: 2; position: sticky; top: 92px;
-    height: auto; max-height: min(460px, calc(100vh - 108px));
+    height: auto; max-height: min(780px, calc(100vh - 108px));
     margin: 0 0 16px;
   }
 }
 @media (max-width: 640px) {
+  .login-hall-aside { height: auto; }
+  .login-hall-aside .login-hall-summary,
+  .login-hall-aside .login-hall-summary .paged-list { flex: 0 1 auto; }
+  .login-preview-items {
+    flex: 0 1 auto; min-height: 180px; max-height: max(180px, min(320px, 42dvh));
+  }
   /* 分页条在侧栏里是纵向排列：窄屏基础规则把 step/jump 的 flex-basis
      设成 100%，若不覆盖会在换行纵排里横向溢出，撑大移动端布局视口。 */
   .login-hall-aside .list-pagination { flex-wrap: nowrap; }
@@ -1567,13 +1573,13 @@ body.dark .signup-result-value { color: var(--brand-hi); }
 /* 2026-11-29 tasks 2/3/8/13/14: v4 blue accent, 5/10% ghost fills,
    borderless nested labels, 8px controls and 14px/20px text. */
 .login-preview-filter { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; color: var(--grey); font-size: 14px; line-height: 20px; }
-.login-preview-filter select { flex: 1; min-width: 0; margin: 0; min-height: 40px; border: 0; border-radius: 8px; background: var(--paper-2); color: var(--ink); }
+.login-preview-filter input, .login-preview-filter select { flex: 1; min-width: 0; margin: 0; min-height: 40px; border: 0; border-radius: 8px; background: var(--paper-2); color: var(--ink); }
 .login-preview-category { font-weight: 600; }
 .hall-category-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 16px; }
 .hall-category-chips button { flex: 0 0 auto; min-height: 44px; margin: 0; padding: 8px; border: 0; border-radius: 999px; background: transparent; color: var(--grey); font-size: 14px; line-height: 20px; }
 .hall-category-chips button:hover { background: rgb(0 0 0 / 5%); }
 .hall-category-chips button[aria-pressed="true"] { background: rgb(0 0 0 / 10%); color: var(--brand-deep); box-shadow: inset 0 0 0 1.5px currentColor; font-weight: 600; }
-.hall-category-chips button:focus-visible, .login-preview-filter select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.hall-category-chips button:focus-visible, .login-preview-filter input:focus-visible, .login-preview-filter select:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .hall-card, .hall-card .card-body, .hall-card .card-head { min-width: 0; }
 .hall-card-labels { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
 .hall-card .hall-card-labels .badge { margin: 0; padding: 4px 8px; border: 0; border-radius: 6px; font-size: 14px; line-height: 20px; }
@@ -1591,7 +1597,7 @@ body.dark .signup-result-value { color: var(--brand-hi); }
 .hall-card-actions > .primary { flex: 1 1 auto; min-width: 0; }
 .hall-card-actions > .ghost { flex: 0 0 auto; }
 body.dark .login-preview-filter { color: var(--grey); }
-body.dark .login-preview-filter select { background: var(--paper-2); color: var(--ink); }
+body.dark .login-preview-filter input, body.dark .login-preview-filter select { background: var(--paper-2); color: var(--ink); }
 body.dark .hall-category-chips button { color: var(--grey); }
 body.dark .hall-category-chips button:hover { background: rgb(255 255 255 / 5%); }
 body.dark .hall-category-chips button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); }
